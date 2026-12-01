@@ -25,6 +25,9 @@ Events created with the default `GITHUB_TOKEN` start no new workflow runs, so bo
 ## Decision
 
 - A GitHub App, installed only on this repository, acts for the agent and for automation workflows.
+- Amended 2026-12-01 (CHB-237): since CHB-221 the repository belongs to the organization `islomar-software-garden`.
+  Both Apps, `chb-factory-agent` and `chb-factory-reviewer`, are installed on the organization for all repositories, not only this one.
+  Both are public until CHB-223 makes them private again.
 - Permissions: contents, pull requests and workflows read and write; checks, actions and metadata read. No administration.
 - Tokens are short-lived and minted per run. The private key stays in 1Password and in a GitHub Actions secret.
 - The `main` ruleset applies to everyone except the Admin repository role: pull request, required checks `backend`, `frontend`, `e2e`, code-owner review on harness paths.

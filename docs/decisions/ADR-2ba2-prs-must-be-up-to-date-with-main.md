@@ -13,6 +13,8 @@
 
 - Status: accepted
 - Date: 2026-11-13
+- Amended 2026-12-01 (CHB-237): the "Unverified" consequence is settled. Dependabot refuses `@dependabot rebase` from the agent App
+  ("only users with push access", 6 times on #176 from 2026-11-25). A Dependabot PR behind `main` waits for the human's comment until CHB-222's merge queue.
 
 ## Context
 

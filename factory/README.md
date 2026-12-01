@@ -185,7 +185,7 @@ Every merge to `main` makes each other open PR rebase and run its checks again (
 | Behind `main`, mergeable, approved | The same rebase. The `main` ruleset requires an up-to-date branch (`strict_required_status_checks_policy = true`, CHB-177), so an approved PR behind `main` cannot merge. The rebase dismisses the approval: the human approves the new head, and auto-merge then goes on. |
 | Conflicting | Adds the label `needs-rebase`. No update. |
 | Labelled `needs-rebase`, mergeable again | Removes the label. |
-| Dependabot PR, behind `main`, mergeable | Comments `@dependabot rebase`, unless the agent commented it after the head commit. The `dependabot-branches` ruleset lets only Dependabot push to its branches, so the agent never rebases one itself. A conflicting Dependabot PR rebases on its own. |
+| Dependabot PR, behind `main`, mergeable | Comments `@dependabot rebase`, unless the agent commented it after the head commit. Dependabot refuses the comment from the App ("only users with push access"), so the human comments it until the merge queue (CHB-222). The `dependabot-branches` ruleset lets only Dependabot push to its branches, so the agent never rebases one itself. A conflicting Dependabot PR rebases on its own. |
 | Mergeable `UNKNOWN` | Read again up to 3 times, 5 s apart; then left alone until the next push. |
 
 The SessionStart sweep lists open agent PRs labelled `needs-rebase` as "resolve first".
