@@ -14,6 +14,8 @@
 
 - Status: accepted
 - Date: 2026-11-06
+- Amended 2026-12-01 (CHB-237): the repository belongs to the organization `islomar-software-garden` since CHB-221.
+  The agent App is installed on the organization for all repositories, not only this one, and is public until CHB-223 makes it private again.
 
 ## Context
 
