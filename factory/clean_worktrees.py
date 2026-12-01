@@ -86,6 +86,7 @@ class Plan:
     volumes: list[Volume] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
     failed: bool = False
+    error: str = ""  # why `failed` is set: the first read that failed
 
 
 def _entries(porcelain: str) -> list[dict[str, str]]:
@@ -137,10 +138,12 @@ def _verdict(entry: dict[str, str], answer: tuple[int, str], run: Run) -> str | 
 def plan(root: str, run: Run, exists: Callable[[str], bool], listdir: Callable[[str], list[str]]) -> Plan:
     code, porcelain = run(["git", "-C", root, "worktree", "list", "--porcelain"])
     if code != 0:
-        return Plan(main=root, kept=[f"git worktree list exited {code}: nothing is removed"], failed=True)
+        reason = f"git worktree list exited {code}"
+        return Plan(main=root, kept=[f"{reason}: nothing is removed"], failed=True, error=reason)
     entries = _entries(porcelain)
     if not entries:
-        return Plan(main=root, kept=["git worktree list printed no worktree: nothing is removed"], failed=True)
+        reason = "git worktree list printed no worktree"
+        return Plan(main=root, kept=[f"{reason}: nothing is removed"], failed=True, error=reason)
     main = entries[0]["worktree"]
     result = Plan(main=main)
     code, current = run(["git", "-C", root, "rev-parse", "--show-toplevel"])
@@ -177,7 +180,8 @@ def plan(root: str, run: Run, exists: Callable[[str], bool], listdir: Callable[[
 
     code, names = run(["docker", "volume", "ls", "-q", "--filter", "name=chb-sandbox-nm-"])
     if code != 0:
-        result.kept.append(f"keep every sandbox volume: docker volume ls exited {code}")
+        result.error = f"docker volume ls exited {code}"
+        result.kept.append(f"keep every sandbox volume: {result.error}")
         result.failed = True
         return result
     for name in sorted(set(names.split())):

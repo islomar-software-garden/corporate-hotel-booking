@@ -604,7 +604,12 @@ class CleanupTest(unittest.TestCase):
         self.assertIn("- CHB-1 Past", context)
 
     def test_a_failed_plan_prints_the_failed_line_with_its_first_reason(self) -> None:
-        failed = sweep.clean_worktrees.Plan(main="/w/main", kept=["docker volume ls exited 1"], failed=True)
+        failed = sweep.clean_worktrees.Plan(
+            main="/w/main",
+            kept=["keep /w/x: PR of branch b is open", "keep every sandbox volume: docker volume ls exited 1"],
+            failed=True,
+            error="docker volume ls exited 1",
+        )
         with mock.patch.object(sweep.clean_worktrees, "pending", return_value=failed):
             _, result = _run(read_issues=lambda: ISSUES, read_reviews=lambda: FIXTURE, read_cleanup=sweep.read_cleanup)
 

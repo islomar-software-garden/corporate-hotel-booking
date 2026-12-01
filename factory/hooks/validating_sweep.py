@@ -22,7 +22,9 @@ The hook adds to the agent's context, before the first prompt:
    (CHB-215, factory/clean_worktrees.py, read only: git, `gh pr list` per branch, docker). Nothing otherwise.
 
 Reads: four Jira searches as the agent account (factory/jira.py; credentials from 1Password through
-the service account) and three GitHub GraphQL queries with the human's `gh` login. It writes nothing.
+the service account), three GitHub GraphQL queries with the human's `gh` login, and the cleanup
+check's reads: `git worktree list`, `git status --short` and one `gh pr list` per worktree, and `docker volume ls`
+and `docker ps`. It writes nothing.
 
 It fails open: each part that fails prints one line ("Validating sweep failed: <reason>",
 "Review agreement failed: <reason>", "Needs-rebase list failed: <reason>", "In Review check failed: <reason>", "Needs human check failed: <reason>", "Cleanup check failed: <reason>") and the hook exits 0. Every call has a timeout; the parts run
@@ -498,7 +500,7 @@ def read_cleanup() -> clean_worktrees.Plan:
     """What `make clean-worktrees` would remove. It runs only reads."""
     plan = clean_worktrees.pending(str(ROOT), clean_worktrees.real_run(CLEANUP_TIMEOUT_SECONDS, ROOT))
     if plan.failed:
-        raise SweepError(plan.kept[0] if plan.kept else "a git or docker read failed")
+        raise SweepError(plan.error or "a git or docker read failed")
     return plan
 
 
