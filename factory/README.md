@@ -200,7 +200,7 @@ The label `needs-rebase` is a Terraform resource in `infra/github/labels.tf`.
 
 ### Cleaning up after finished PRs
 
-Each agent ticket leaves a git worktree, a local branch and a `chb-sandbox-nm-*` Docker volume (the sandbox's `frontend/node_modules`).
+Each agent ticket leaves a git worktree, a local branch and a `chb-sandbox-nm-*` Docker volume (the sandbox's npm cache of the frontend).
 `make clean-worktrees` removes them once the PR is merged or closed (CHB-215, `factory/clean_worktrees.py`). It runs on the host: it needs git, `gh` and Docker.
 `DRY_RUN=1 make clean-worktrees` prints the same lines and changes nothing.
 
