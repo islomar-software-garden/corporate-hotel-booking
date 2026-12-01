@@ -13,6 +13,7 @@
   - [Layout](#layout)
   - [Process](#process)
     - [CI](#ci)
+  - [Notes for the implementation phase](#notes-for-the-implementation-phase)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -280,3 +281,14 @@ CodeQL alerts also appear in the repository's Security tab. Dependency review re
   It fails on a finding of medium severity or above. Each finding names the audit, the file and line, and links the audit's page on <https://docs.zizmor.sh/audits/>.
   Fix the workflow, or ignore one finding on its line with `# zizmor: ignore[<audit>]` and a one-line reason above it.
   It runs offline: the audits that need the GitHub API (`known-vulnerable-actions`, `impostor-commit`, `ref-confusion`) do not run.
+
+## Notes for the implementation phase
+
+- [Essential AI Coding Feedback Loops For TypeScript Projects](https://www.aihero.dev/essential-ai-coding-feedback-loops-for-type-script-projects)
+- <https://github.com/islomar/typescript-kata-template>
+- <https://github.com/islomar/poc-typescript>
+- <https://pglite.dev/>
+  - Trade-offs with TestContainers?
+- <https://effect.website/>
+- [ORM for TS](https://orm.drizzle.team/)
+- <https://hono.dev/>
