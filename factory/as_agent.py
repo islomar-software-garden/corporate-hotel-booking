@@ -59,11 +59,10 @@ import op_service_account  # noqa: E402
 CLIENT_ID = "Iv23li3OLZUlWY7ZMLdr"
 APP_SLUG = "chb-factory-agent"
 REPOSITORY_NAME = "corporate-hotel-booking-software-factory"
-# triage_review.py still uses this personal name; after the transfer it works through GitHub's redirect until CHB-221 switches it.
-REPOSITORY = f"islomar/{REPOSITORY_NAME}"
-# CHB-204 moves the repository to the organization. The App installation is looked up under
-# each name in turn, so the agent works before and after the transfer (CHB-218).
-REPOSITORY_CANDIDATES = (f"islomar-software-garden/{REPOSITORY_NAME}", REPOSITORY)
+# The repository moved to the organization on 2026-12-01 (CHB-221).
+REPOSITORY = f"islomar-software-garden/{REPOSITORY_NAME}"
+# The App installation is looked up under each name in turn (CHB-218). CHB-223 drops the personal name.
+REPOSITORY_CANDIDATES = (REPOSITORY, f"islomar/{REPOSITORY_NAME}")
 KEY_COMMAND = f"op document get chb-factory-agent.2026-11-06.private-key --vault {op_service_account.VAULT}"
 KEY_TIMEOUT_SECONDS = 60
 EXIT_NO_KEY = 3

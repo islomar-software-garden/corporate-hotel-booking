@@ -140,7 +140,7 @@ class KeyCommandOverrideTest(unittest.TestCase):
             self.assertNotIn("secret", str(caught.exception))
 
 
-URL = "https://github.com/islomar/corporate-hotel-booking-software-factory/pull/61"
+URL = "https://github.com/islomar-software-garden/corporate-hotel-booking-software-factory/pull/61"
 
 
 def _gh(create_code: int = 0, create_out: str = f"Creating pull request\n{URL}\n", merge_code: int = 0) -> Any:
