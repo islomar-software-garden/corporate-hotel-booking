@@ -306,7 +306,7 @@ B7. Optional, last: give the Apps to the organization and make them private agai
 C1. Agent PR, human apply: new name everywhere, GitHub provider account.
 
 - Change:
-  - New `infra/github/versions.tf`: `provider "github" { owner = "islomar-software-garden" }`.
+  - New `infra/github/provider.tf` (code-owned; `versions.tf` may hold only pins): `provider "github" { owner = "islomar-software-garden" }`.
   - `infra/github/tests/guards.tftest.hcl`: `full_name` override with the new name.
   - `factory/as_agent.py`: new name first (A4 keeps the fallback until C6). `factory/jira.py` `PULL_URL`, `factory/tests/test_as_agent.py`, `factory/tests/test_jira.py`.
   - `README.md` badges.

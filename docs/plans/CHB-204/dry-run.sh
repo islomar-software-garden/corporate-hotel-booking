@@ -107,13 +107,14 @@ SEED_MAPPING=$(grep -ohE '"attribute\.[a-z_]+"' "$REPO_DIR/infra/gcp/identities.
 SEED_SUPPLY_OWNER=$(grep -q 'OWNER: \${{ github.repository_owner }}' "$REPO_DIR/.github/workflows/supply-chain.yml" && echo repository_owner || echo constant)
 SEED_AGREEMENT_OWNER=$(grep -qE '^HUMAN_LOGIN = "' "$REPO_DIR/factory/review/agreement.py" && echo constant || echo repository_owner)
 # as_agent.py builds its names from REPOSITORY_NAME; A4 adds the organization name first (CHB-218).
-if grep -qE '^REPOSITORY_CANDIDATES = .*islomar-software-garden' "$REPO_DIR/factory/as_agent.py"; then
+if grep -qE '^REPOSITORY(_CANDIDATES)? = .*islomar-software-garden' "$REPO_DIR/factory/as_agent.py"; then
   SEED_AS_AGENT="$NEW_OWNER/$NAME $OLD_OWNER/$NAME"
 else
   SEED_AS_AGENT="$OLD_OWNER/$NAME"
 fi
 SEED_TF_OWNER=$(grep -rhoE '\bowner\b *= *"[^"]+"' "$REPO_DIR"/infra/github/*.tf 2>/dev/null | head -1 | sed -E 's/.*"(.*)"/\1/')
-[ -z "$SEED_TF_OWNER" ] && SEED_TF_OWNER="token-user:$HUMAN_OWNER"
+SEED_TF_SOURCE="infra/github/provider.tf"
+[ -z "$SEED_TF_OWNER" ] && { SEED_TF_OWNER="token-user:$HUMAN_OWNER"; SEED_TF_SOURCE="no provider block"; }
 
 cat <<EOF
   repository        $SEED_FULL id=$SEED_REPO_ID repo_owner_type=$SEED_OWNER_TYPE
@@ -131,7 +132,7 @@ cat <<EOF
                     triage: $(triggers "$REPO_DIR/.github/workflows/triage.yml")
   supply-chain      --owner from: $SEED_SUPPLY_OWNER
   as_agent          REPOSITORY=$SEED_AS_AGENT
-  infra/github      provider account: $SEED_TF_OWNER (no provider block)
+  infra/github      provider account: $SEED_TF_OWNER ($SEED_TF_SOURCE)
 EOF
 
 # ---------- model ----------
@@ -302,6 +303,7 @@ step() {
         S[deploy_bind]=$(echo "${S[deploy_bind]}" | xargs -n1 | grep -v '^repository_id/' | xargs)
         S[plan_bind]=$(echo "${S[plan_bind]}" | xargs -n1 | grep -v '^repository_id/' | xargs)
         S[mapping]=$(echo "${S[mapping]}" | xargs -n1 | grep -v '^repository_id$' | xargs) ;;
+    UNDO_C1) S[tf_owner]="token-user:$HUMAN_OWNER" ;;
     UNDO_A3) for k in trig_ci trig_supply trig_triage trig_dependency; do S[$k]=${S[$k]//merge_group /}; done ;;
     *) echo "unknown step $s"; exit 2 ;;
   esac
@@ -329,6 +331,7 @@ declare -A DESC=(
   [REUSE_OLD_NAME]="someone creates $OLD_OWNER/$NAME again"
   [UNDO_A1]="simulation only: the human login reads github.repository_owner again (A1 not done)"
   [UNDO_A5]="simulation only: GCP trusts the repository name again (A5 not done)"
+  [UNDO_C1]="simulation only: the GitHub provider targets the token account again (C1 not done)"
   [UNDO_A3]="simulation only: ci, supply-chain, triage and dependency-review lose the merge_group trigger again (A3 not done)"
 )
 
@@ -397,7 +400,7 @@ TMPOUT=$(mktemp)
 expect_break "WRONG 1: transfer before GCP trusts the ID (A5 skipped)" "UNDO_A5 A1 A2 A3 A4 B0 B1 B2 B3"
 expect_break "WRONG 2: merge queue before merge_group triggers (A3 skipped)" "UNDO_A3 A1 A2 A4 A5 B0 B1 B2 B3 D1 B5 C1 C3"
 expect_break "WRONG 3: transfer before the human login is a constant (A1 skipped)" "UNDO_A1 A2 A3 A4 A5 B0 B1 B2 B3"
-expect_break "WRONG 4: infra-plan between the transfer and C1" "A1 A2 A3 A4 A5 B0 B1 B2 B3 INFRA_PLAN_NOW"
+expect_break "WRONG 4: infra-plan between the transfer and C1" "UNDO_C1 A1 A2 A3 A4 A5 B0 B1 B2 B3 INFRA_PLAN_NOW"
 expect_break "WRONG 5: transfer with private Apps and no declared window" "A1 A2 A3 A4 A5 B0 B3"
 expect_break "WRONG 6: old name reused after the transfer" "A1 A2 A3 A4 A5 B0 B1 B2 B3 REUSE_OLD_NAME"
 rm -f "$TMPOUT"

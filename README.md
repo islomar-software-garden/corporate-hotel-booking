@@ -18,8 +18,8 @@
 
 # Corporate Hotel Booking: software factory experiment
 
-[![CI](https://github.com/islomar/corporate-hotel-booking-software-factory/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/islomar/corporate-hotel-booking-software-factory/actions/workflows/ci.yml)
-[![Deploy](https://github.com/islomar/corporate-hotel-booking-software-factory/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/islomar/corporate-hotel-booking-software-factory/actions/workflows/deploy.yml)
+[![CI](https://github.com/islomar-software-garden/corporate-hotel-booking-software-factory/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/islomar-software-garden/corporate-hotel-booking-software-factory/actions/workflows/ci.yml)
+[![Deploy](https://github.com/islomar-software-garden/corporate-hotel-booking-software-factory/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/islomar-software-garden/corporate-hotel-booking-software-factory/actions/workflows/deploy.yml)
 [![Production version](https://img.shields.io/badge/dynamic/json?url=https://chb-1027266991110.europe-west1.run.app/api/health&query=%24.version&label=production&color=blue)](https://chb-1027266991110.europe-west1.run.app)
 ![Python](https://img.shields.io/badge/python-3.15-3776AB?logo=python&logoColor=white)
 ![React](https://img.shields.io/badge/react-19-61DAFB?logo=react&logoColor=black)

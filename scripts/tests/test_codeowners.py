@@ -248,6 +248,7 @@ class RepositoryCodeownersTest(unittest.TestCase):
             "infra/gcp/backend.tf",
             "infra/gcp/providers.tf",
             "infra/github/ruleset.tf",
+            "infra/github/provider.tf",
             "infra/README.md",
         ]:
             with self.subTest(path=path):

@@ -7,7 +7,7 @@ mock_provider "github" {}
 # A mock provider cannot import. These are the targets of the import blocks.
 override_resource {
   target = github_repository.this
-  values = { full_name = "islomar/corporate-hotel-booking-software-factory" }
+  values = { full_name = "islomar-software-garden/corporate-hotel-booking-software-factory" }
 }
 override_resource { target = github_repository_vulnerability_alerts.this }
 override_resource { target = github_repository_dependabot_security_updates.this }
