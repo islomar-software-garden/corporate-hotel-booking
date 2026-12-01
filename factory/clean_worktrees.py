@@ -176,7 +176,7 @@ def plan(root: str, run: Run, exists: Callable[[str], bool], listdir: Callable[[
     staying = [e["worktree"] for e in entries if e["worktree"] not in going and exists(e["worktree"])]
     neighbours = [p for p in listdir(str(Path(main).parent)) if p not in going]
     known = {node_modules_volume(str(Path(p).resolve())) for p in [*staying, *neighbours]}
-    by_removed = {node_modules_volume(w.path): w.path for w in result.worktrees}
+    by_removed = {node_modules_volume(str(Path(w.path).resolve())): w.path for w in result.worktrees}
 
     code, names = run(["docker", "volume", "ls", "-q", "--filter", "name=chb-sandbox-nm-"])
     if code != 0:
@@ -223,7 +223,10 @@ def apply(plan: Plan, run: Run, exists: Callable[[str], bool], *, dry_run: bool,
             continue
         failed |= not act(["git", "-C", plan.main, "branch", "-D", tree.branch])
     for volume in plan.volumes:
-        if volume.path and (volume.path in not_removed or (not dry_run and exists(volume.path))):
+        if volume.path and volume.path in not_removed:
+            continue
+        if volume.path and not dry_run and exists(volume.path):
+            say(f"keep volume {volume.name}: checkout {volume.path} still exists")
             continue
         say(f"remove volume {volume.name} ({volume.reason}, no container uses it)")
         failed |= not act(["docker", "volume", "rm", volume.name])

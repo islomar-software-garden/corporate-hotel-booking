@@ -274,6 +274,26 @@ class VolumeTest(unittest.TestCase):
 
         self.assertIn(f"docker volume rm {volume('/w/chb-CHB-1')}", host.mutations())
 
+    def test_a_volume_whose_worktree_folder_stays_after_the_removal_is_kept_and_listed(self) -> None:
+        host = FakeHost()
+        host.add("/w/chb-CHB-1", "CHB-1-x", state="MERGED")  # the fake folder stays after `worktree remove`
+        host.volumes.append(volume("/w/chb-CHB-1"))
+
+        _, lines = host.apply(dry_run=False)
+
+        self.assertNotIn(f"docker volume rm {volume('/w/chb-CHB-1')}", host.mutations())
+        self.assertIn(f"keep volume {volume('/w/chb-CHB-1')}: checkout /w/chb-CHB-1 still exists", lines)
+
+    def test_the_volume_of_a_kept_worktree_with_an_unreadable_pr_is_kept(self) -> None:
+        host = FakeHost()
+        host.add("/w/chb-CHB-1", "CHB-1-x", state="MERGED")
+        host.volumes.append(volume("/w/chb-CHB-1"))
+        host.fail.add("gh pr list")
+
+        host.apply(dry_run=False)
+
+        self.assertEqual(host.mutations(), [])
+
     def test_other_volume_names_are_never_touched(self) -> None:
         host = FakeHost()
         host.volumes += ["chb-sandbox-cache", "chb-sandbox-nm-notahexname1", "postgres-data"]
