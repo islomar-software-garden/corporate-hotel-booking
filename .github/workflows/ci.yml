@@ -186,7 +186,7 @@ jobs:
       # Browsers and their system packages ship in this image: no apt mirror on the critical
       # path (CHB-101). Keep the tag equal to @playwright/test in e2e/package-lock.json:
       # scripts/check_playwright_image.py fails `make check` and this job on a mismatch.
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.0-noble@sha256:6e3fb709361521eb27161606e6da6d2674e5e89fa16516cb37d6fdd91372273d
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
