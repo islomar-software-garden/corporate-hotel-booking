@@ -40,6 +40,7 @@ A push by the agent App leaves the human free to approve ([ADR-d7b7](../decision
   It rebases an agent PR that is behind `main` and mergeable, approved or not.
   Since CHB-177 `strict_required_status_checks_policy` is true, so an approved PR behind `main` cannot merge. The rebase dismisses the approval and the human approves the new head.
   It asks Dependabot to rebase its own PRs that are behind `main` with a `@dependabot rebase` comment.
+  Dependabot refuses that comment from the App ("only users with push access"); the human comments it until the merge queue (CHB-222).
   The decision logic is `factory/pr_updates.py`.
 - A conflicting agent PR gets the label `needs-rebase`.
   The SessionStart sweep (`factory/hooks/validating_sweep.py`) lists these PRs as "resolve first".
