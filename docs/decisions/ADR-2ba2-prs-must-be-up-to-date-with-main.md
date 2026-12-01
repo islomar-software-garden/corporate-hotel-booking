@@ -11,6 +11,10 @@
 
 # ADR-2ba2: A PR merges only when it contains the latest main
 
+> Amended 2026-12-01 (CHB-222): `main` now merges through a merge queue. A PR no longer needs to be up to date with `main`;
+> the queue builds it on the latest `main` and merges only if the required checks pass there. `strict_required_status_checks_policy` is `false`.
+> The rebase logic (`factory/pr_updates.py`, `pr-updates.yml`) retires in a follow-up (CHB-222, step C5). The text below is the decision as made on 2026-11-13.
+
 - Status: accepted
 - Date: 2026-11-13
 - Amended 2026-12-01 (CHB-237): the "Unverified" consequence is settled. Dependabot refuses `@dependabot rebase` from the agent App

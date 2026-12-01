@@ -95,14 +95,31 @@ run "branch_named_tags_are_locked" {
   }
 }
 
-# CHB-177: a PR is tested against the latest main before it can merge. Without this, two PRs
-# that are green alone can merge together and break main (#105 and #106, 2026-11-10).
-run "main_ruleset_requires_up_to_date_branches" {
+# CHB-222: main merges through a merge queue, which tests each PR on top of the latest main.
+# Without it (CHB-177), two PRs that are green alone can merge together and break main (#105 and #106, 2026-11-10).
+# The strict up-to-date policy is off: the queue gives the same guarantee without a rebase per PR.
+run "main_ruleset_requires_a_merge_queue" {
   command = plan
 
   assert {
-    condition     = github_repository_ruleset.main.rules[0].required_status_checks[0].strict_required_status_checks_policy == true
-    error_message = "The main ruleset must require branches to be up to date before merge (CHB-177)."
+    condition     = length(github_repository_ruleset.main.rules[0].merge_queue) == 1
+    error_message = "The main ruleset must have a merge_queue block (CHB-222)."
+  }
+  assert {
+    condition = alltrue([
+      github_repository_ruleset.main.rules[0].merge_queue[0].merge_method == "SQUASH",
+      github_repository_ruleset.main.rules[0].merge_queue[0].grouping_strategy == "ALLGREEN",
+      github_repository_ruleset.main.rules[0].merge_queue[0].max_entries_to_build == 1,
+      github_repository_ruleset.main.rules[0].merge_queue[0].min_entries_to_merge == 1,
+      github_repository_ruleset.main.rules[0].merge_queue[0].max_entries_to_merge == 5,
+      github_repository_ruleset.main.rules[0].merge_queue[0].min_entries_to_merge_wait_minutes == 5,
+      github_repository_ruleset.main.rules[0].merge_queue[0].check_response_timeout_minutes == 60,
+    ])
+    error_message = "The main merge queue must squash, group ALLGREEN, build 1, merge 1 to 5, wait 5 minutes, time out checks at 60 minutes (CHB-222)."
+  }
+  assert {
+    condition     = github_repository_ruleset.main.rules[0].required_status_checks[0].strict_required_status_checks_policy == false
+    error_message = "The strict up-to-date policy must be off: the merge queue replaces it (CHB-222)."
   }
 }
 
