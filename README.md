@@ -59,6 +59,7 @@ make dev     # backend and frontend with hot reload: http://localhost:5173
              # Grafana with the app's traces, metrics and logs: http://localhost:3000
 make down    # stop the containers
 make clean-dev  # remove this checkout's containers and volumes (run it when done with make dev in a worktree)
+make clean-worktrees  # remove worktrees, local branches and sandbox volumes of merged or closed PRs (DRY_RUN=1 lists only)
 make check   # lint, typecheck and tests (the pre-commit gate); agents: .devcontainer/run make check
 make test    # only the tests: backend, frontend, scripts and factory
 make test-backend   # only the backend tests

@@ -247,7 +247,9 @@ class AutoMergeTest(unittest.TestCase):
 
 
 def _http_error(code: int) -> urllib.error.HTTPError:
-    return urllib.error.HTTPError("https://api.github.com/x", code, "error", {}, None)  # type: ignore[arg-type]
+    error = urllib.error.HTTPError("https://api.github.com/x", code, "error", {}, None)  # type: ignore[arg-type]
+    error.close()  # an open HTTPError warns when it is collected, into whichever test runs then
+    return error
 
 
 def _api(answers: dict[str, object]) -> Any:

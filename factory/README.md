@@ -9,6 +9,7 @@
   - [Acting as the agent](#acting-as-the-agent)
     - [Auto-merge on agent PRs](#auto-merge-on-agent-prs)
     - [Keeping agent PRs up to date](#keeping-agent-prs-up-to-date)
+    - [Cleaning up after finished PRs](#cleaning-up-after-finished-prs)
   - [Subagent models](#subagent-models)
   - [Acting in Jira as the agent](#acting-in-jira-as-the-agent)
     - [Board rules on transition](#board-rules-on-transition)
@@ -196,6 +197,28 @@ The App key reaches the job only through the `agent-pr-updates` environment, whi
 Secrets there: `AGENT_APP_CLIENT_ID` and `AGENT_APP_PRIVATE_KEY`. Until both exist the job prints a notice and does nothing.
 The token asks for `contents`, `pull-requests` and `workflows` write. `workflows` is needed to rebase a PR that edits a workflow file.
 The label `needs-rebase` is a Terraform resource in `infra/github/labels.tf`.
+
+### Cleaning up after finished PRs
+
+Each agent ticket leaves a git worktree, a local branch and a `chb-sandbox-nm-*` Docker volume (the sandbox's npm cache of the frontend).
+`make clean-worktrees` removes them once the PR is merged or closed (CHB-215, `factory/clean_worktrees.py`). It runs on the host: it needs git, `gh` and Docker.
+`DRY_RUN=1 make clean-worktrees` prints the same lines and changes nothing.
+
+A worktree goes, with `git worktree remove` and then `git branch -D`, only when all of these hold:
+
+- it is not the main checkout (the first entry of `git worktree list`) and not the checkout the command runs from;
+- it has a branch, is not locked, and its folder exists;
+- `gh pr list --state all --head <branch>` lists at least one PR, and every PR is merged or closed;
+- the branch head is the head of one of those PRs, so no local commit is lost;
+- `git status --short` is empty. A worktree with changes is listed with its changes and kept.
+
+A volume goes when its name is `chb-sandbox-nm-<12 hex>`, no container uses it (`docker ps -a --filter volume=<name>`),
+and its hash matches no known checkout: the worktrees that stay, the main checkout, or a folder next to the main checkout.
+The hash cannot be reversed, so the volume of a checkout elsewhere on disk is removed too. `.devcontainer/run` makes a new one on its next run.
+
+It never pushes or deletes a remote branch. A failed removal keeps the branch and the volume of that worktree, and the command exits 1.
+The SessionStart sweep prints one line when there is something to clean.
+Tests: `factory/tests/test_clean_worktrees.py`.
 
 ## Subagent models
 
@@ -670,8 +693,10 @@ The hook adds this to the agent's context before the first prompt:
   `no section`: the ticket has no such section.
 - Open agent PRs labelled `needs-rebase`, as "resolve first" (CHB-172).
 - The line of `make review-agreement`, and up to 5 merged PRs whose last review comment has no human reaction, newest first, with links.
+- One line naming `make clean-worktrees` when a finished PR left a worktree or a sandbox volume behind (CHB-215). A failed read prints `Cleanup check failed: <reason>`.
 
 It reads only: one Jira search as the agent account (credentials from 1Password, as `factory/bin/jira`) and two GitHub GraphQL queries with the human's `gh` login.
+The cleanup check adds reads only: `git worktree list`, `git status --short`, one `gh pr list` per worktree, `docker volume ls` and `docker ps`.
 The review agreement query reads up to 3 pages of 100 PRs. The `needs-rebase` query reads one page.
 Each call has a 6 s timeout, the three parts run in parallel, and the hook stops waiting after 9 s. Claude Code kills it at 15 s.
 It fails open: a part that fails prints one line, `Validating sweep failed: <reason>`, `Review agreement failed: <reason>` or `Needs-rebase list failed: <reason>`, and the session starts.

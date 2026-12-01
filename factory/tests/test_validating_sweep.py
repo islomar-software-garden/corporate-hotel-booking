@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks"))
 
@@ -548,6 +549,7 @@ def _run(stdin: str = "{}", **readers: object) -> tuple[int, dict]:
     readers.setdefault("read_in_review", lambda: [])
     readers.setdefault("read_needs_human", lambda: ("agent-id", []))
     readers.setdefault("read_pulls", lambda: PULLS_NONE)
+    readers.setdefault("read_cleanup", lambda: CLEAN)
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
         code = sweep.main(io.StringIO(stdin), now=NOW, **readers)  # type: ignore[arg-type]
@@ -568,6 +570,61 @@ def _fail(error: Exception):  # noqa: ANN202
 
 
 ISSUES = [_issue("CHB-1", "Past", _validating("When: 2026-11-09.", "Speed up: x."))]
+CLEAN = sweep.clean_worktrees.Plan(main="/w/main", kept=["keep /w/b: PR of branch b is open"])
+LEFTOVERS = sweep.clean_worktrees.Plan(
+    main="/w/main",
+    worktrees=[sweep.clean_worktrees.Worktree("/w/a", "CHB-1-a", "branch CHB-1-a, PR #1 merged")],
+    volumes=[sweep.clean_worktrees.Volume("chb-sandbox-nm-0123456789ab", None, "gone")] * 2,
+)
+
+
+class CleanupTest(unittest.TestCase):
+    """CHB-215: one line names `make clean-worktrees` when a finished PR left something behind."""
+
+    def test_the_line_appears_when_there_is_something_to_clean(self) -> None:
+        _, result = _run(read_issues=lambda: ISSUES, read_reviews=lambda: FIXTURE, read_cleanup=lambda: LEFTOVERS)
+
+        lines = [line for line in _context(result).splitlines() if "clean-worktrees" in line]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("1 worktrees", lines[0])
+        self.assertIn("2 sandbox volumes", lines[0])
+        self.assertIn(f"make -C {ROOT} clean-worktrees", lines[0])
+
+    def test_no_line_when_there_is_nothing_to_clean(self) -> None:
+        _, result = _run(read_issues=lambda: ISSUES, read_reviews=lambda: FIXTURE, read_cleanup=lambda: CLEAN)
+
+        self.assertNotIn("clean-worktrees", _context(result))
+        self.assertNotIn("Cleanup check failed", _context(result))
+
+    def test_a_failed_read_prints_one_line_and_keeps_the_rest(self) -> None:
+        _, result = _run(read_issues=lambda: ISSUES, read_reviews=lambda: FIXTURE, read_cleanup=_fail(sweep.SweepError("git exited 128")))
+
+        context = _context(result)
+        self.assertIn("Cleanup check failed: git exited 128", context)
+        self.assertIn("- CHB-1 Past", context)
+
+    def test_a_failed_plan_prints_the_failed_line_with_its_first_reason(self) -> None:
+        failed = sweep.clean_worktrees.Plan(
+            main="/w/main",
+            kept=["keep /w/x: PR of branch b is open", "keep every sandbox volume: docker volume ls exited 1"],
+            failed=True,
+            error="docker volume ls exited 1",
+        )
+        with mock.patch.object(sweep.clean_worktrees, "pending", return_value=failed):
+            _, result = _run(read_issues=lambda: ISSUES, read_reviews=lambda: FIXTURE, read_cleanup=sweep.read_cleanup)
+
+        self.assertIn("Cleanup check failed: docker volume ls exited 1", _context(result))
+
+    def test_the_real_reader_caps_each_call(self) -> None:
+        with (
+            mock.patch.object(sweep.clean_worktrees, "real_run", return_value="runner") as real_run,
+            mock.patch.object(sweep.clean_worktrees, "pending", return_value=CLEAN) as pending,
+        ):
+            self.assertIs(sweep.read_cleanup(), CLEAN)
+
+        real_run.assert_called_once_with(sweep.CLEANUP_TIMEOUT_SECONDS, sweep.ROOT)
+        pending.assert_called_once_with(str(sweep.ROOT), "runner")
+        self.assertLessEqual(sweep.CLEANUP_TIMEOUT_SECONDS, sweep.DEADLINE_SECONDS)
 
 
 class MainTest(unittest.TestCase):
