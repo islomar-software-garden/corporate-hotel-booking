@@ -113,7 +113,8 @@ else
   SEED_AS_AGENT="$OLD_OWNER/$NAME"
 fi
 SEED_TF_OWNER=$(grep -rhoE '\bowner\b *= *"[^"]+"' "$REPO_DIR"/infra/github/*.tf 2>/dev/null | head -1 | sed -E 's/.*"(.*)"/\1/')
-[ -z "$SEED_TF_OWNER" ] && SEED_TF_OWNER="token-user:$HUMAN_OWNER"
+SEED_TF_SOURCE="infra/github/provider.tf"
+[ -z "$SEED_TF_OWNER" ] && { SEED_TF_OWNER="token-user:$HUMAN_OWNER"; SEED_TF_SOURCE="no provider block"; }
 
 cat <<EOF
   repository        $SEED_FULL id=$SEED_REPO_ID repo_owner_type=$SEED_OWNER_TYPE
@@ -131,7 +132,7 @@ cat <<EOF
                     triage: $(triggers "$REPO_DIR/.github/workflows/triage.yml")
   supply-chain      --owner from: $SEED_SUPPLY_OWNER
   as_agent          REPOSITORY=$SEED_AS_AGENT
-  infra/github      provider account: $SEED_TF_OWNER (no provider block)
+  infra/github      provider account: $SEED_TF_OWNER ($SEED_TF_SOURCE)
 EOF
 
 # ---------- model ----------
