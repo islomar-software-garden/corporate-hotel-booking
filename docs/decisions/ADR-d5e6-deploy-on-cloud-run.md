@@ -12,7 +12,7 @@
 
 # ADR-d5e6: Deploy on Google Cloud Run
 
-- Status: accepted
+- Status: accepted. The "one service" count is superseded by [ADR-8a8a](ADR-8a8a-two-backends-typescript-leads.md): two services.
 - Date: 2026-11-05
 
 ## Context

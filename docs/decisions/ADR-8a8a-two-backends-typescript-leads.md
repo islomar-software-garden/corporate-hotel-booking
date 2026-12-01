@@ -22,7 +22,9 @@ ADR-af5b says one backend, in Python with FastAPI.
 On 2026-11-20 the human decided to build a second backend in TypeScript next to the Python one.
 The goals are to compare the two stacks on the same kata and to learn backend TypeScript.
 This record supersedes the backend part of ADR-af5b (the "Backend" line and the one-container line).
-The frontend, end-to-end and `factory/` parts of ADR-af5b stay.
+It also supersedes the frontend formatter choice of ADR-af5b: oxfmt replaces Prettier.
+It supersedes the "one service" count of ADR-d5e6: there are two Cloud Run services.
+The rest of the frontend, end-to-end and `factory/` parts of ADR-af5b stay.
 
 ## Decision
 
@@ -75,18 +77,22 @@ The frontend, end-to-end and `factory/` parts of ADR-af5b stay.
   `@opentelemetry/sdk-node` has a 0.300.0 release. Its latest is 0.301.2.
 - Agents and reviewers read this record for the backend choice.
   ADR-af5b keeps its other decisions.
-- Two services double the deploy and monitoring work.
+- Two services double the deploy and monitoring work, and the auth setup must cover two URLs (see Open).
   The Python backend can lag the contract.
 - CHB-226 builds the TypeScript walking skeleton from this record.
 
 ## Open
 
-- The pin of the OpenTelemetry SDK to 0.300.x: the reason is not in this record, and the ticket for the skeleton (CHB-226) adds a comment and a Dependabot ignore rule.
+- The pin of the OpenTelemetry SDK to 0.300.x is provisional.
+  The human decided the pin, and the reason is not recorded.
+  CHB-226 confirms that `@fastify/otel` works with the pinned SDK, adds a comment and a Dependabot ignore rule, and records the reason.
   `@fastify/otel` 1.0.2 declares the peer `@opentelemetry/api` `>=1.10.0 <1.11.0`.
   Its compatibility with SDK 0.300.x is not checked.
 - The Node.js LTS version and the place of its version file (CHB-226 says "same version file as the frontend").
 - Where the contract file and the "expected to fail on Python" list live, and how the e2e suite selects its target backend.
 - A shared database: when, which one, and how the schema is changed.
 - Edge rate limiting: when and where.
+- Two production URLs and authentication: the authorized domains and origins of ADR-50e4 must cover both URLs.
+- Two production URLs and monitoring: the uptime check, SLO and alert policies of ADR-c17d exist per service.
 - The rename of `backend/` to `backend-python/`: a separate ticket.
 - The Hono reason (third-party rate limiter) and the NestJS 12 OpenTelemetry gap come from the ticket and are not verified.
