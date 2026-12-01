@@ -35,6 +35,8 @@ The rest of the frontend, end-to-end and `factory/` parts of ADR-af5b stay.
 - Both backends run in production as separate Cloud Run services, with two URLs.
   Python keeps the current URL.
   Both serve the same frontend build.
+  Each service keeps `max-instances=1` and scale to zero, as in ADR-d5e6.
+  In-memory storage and in-app rate limiting rely on one instance.
   The TypeScript backend goes to production as soon as its code exists.
 - TypeScript leads, Python follows.
   An API change is one PR that changes the OpenAPI contract and the TypeScript backend.
