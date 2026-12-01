@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks"))
 
@@ -602,7 +603,22 @@ class CleanupTest(unittest.TestCase):
         self.assertIn("Cleanup check failed: git exited 128", context)
         self.assertIn("- CHB-1 Past", context)
 
+    def test_a_failed_plan_prints_the_failed_line_with_its_first_reason(self) -> None:
+        failed = sweep.clean_worktrees.Plan(main="/w/main", kept=["docker volume ls exited 1"], failed=True)
+        with mock.patch.object(sweep.clean_worktrees, "pending", return_value=failed):
+            _, result = _run(read_issues=lambda: ISSUES, read_reviews=lambda: FIXTURE, read_cleanup=sweep.read_cleanup)
+
+        self.assertIn("Cleanup check failed: docker volume ls exited 1", _context(result))
+
     def test_the_real_reader_caps_each_call(self) -> None:
+        with (
+            mock.patch.object(sweep.clean_worktrees, "real_run", return_value="runner") as real_run,
+            mock.patch.object(sweep.clean_worktrees, "pending", return_value=CLEAN) as pending,
+        ):
+            self.assertIs(sweep.read_cleanup(), CLEAN)
+
+        real_run.assert_called_once_with(sweep.CLEANUP_TIMEOUT_SECONDS, sweep.ROOT)
+        pending.assert_called_once_with(str(sweep.ROOT), "runner")
         self.assertLessEqual(sweep.CLEANUP_TIMEOUT_SECONDS, sweep.DEADLINE_SECONDS)
 
 

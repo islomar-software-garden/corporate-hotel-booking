@@ -496,7 +496,10 @@ def _needs_human_lines(read: Callable[[], NeedsHuman]) -> list[str]:
 
 def read_cleanup() -> clean_worktrees.Plan:
     """What `make clean-worktrees` would remove. It runs only reads."""
-    return clean_worktrees.pending(str(ROOT), clean_worktrees.real_run(CLEANUP_TIMEOUT_SECONDS, ROOT))
+    plan = clean_worktrees.pending(str(ROOT), clean_worktrees.real_run(CLEANUP_TIMEOUT_SECONDS, ROOT))
+    if plan.failed:
+        raise SweepError(plan.kept[0] if plan.kept else "a git or docker read failed")
+    return plan
 
 
 def cleanup_lines(plan: clean_worktrees.Plan) -> list[str]:

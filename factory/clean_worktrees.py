@@ -118,7 +118,9 @@ def _verdict(entry: dict[str, str], answer: tuple[int, str], run: Run) -> str | 
         prs = json.loads(text)
     except ValueError:
         return "PR state unknown (gh output is not JSON)"
-    if not isinstance(prs, list) or not prs:
+    if not isinstance(prs, list) or not all(isinstance(pr, dict) for pr in prs):
+        return "PR state unknown (gh output has an unexpected shape)"
+    if not prs:
         return f"no PR for branch {branch}"
     if any(pr.get("state") not in {"MERGED", "CLOSED"} for pr in prs):
         return f"PR of branch {branch} is open"
@@ -137,6 +139,8 @@ def plan(root: str, run: Run, exists: Callable[[str], bool], listdir: Callable[[
     if code != 0:
         return Plan(main=root, kept=[f"git worktree list exited {code}: nothing is removed"], failed=True)
     entries = _entries(porcelain)
+    if not entries:
+        return Plan(main=root, kept=["git worktree list printed no worktree: nothing is removed"], failed=True)
     main = entries[0]["worktree"]
     result = Plan(main=main)
     code, current = run(["git", "-C", root, "rev-parse", "--show-toplevel"])
@@ -168,7 +172,7 @@ def plan(root: str, run: Run, exists: Callable[[str], bool], listdir: Callable[[
     going = {w.path for w in result.worktrees}
     staying = [e["worktree"] for e in entries if e["worktree"] not in going and exists(e["worktree"])]
     neighbours = [p for p in listdir(str(Path(main).parent)) if p not in going]
-    known = {node_modules_volume(p) for p in [*staying, *neighbours]}
+    known = {node_modules_volume(str(Path(p).resolve())) for p in [*staying, *neighbours]}
     by_removed = {node_modules_volume(w.path): w.path for w in result.worktrees}
 
     code, names = run(["docker", "volume", "ls", "-q", "--filter", "name=chb-sandbox-nm-"])

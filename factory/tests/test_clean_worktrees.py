@@ -186,6 +186,25 @@ class WorktreeTest(unittest.TestCase):
         self.assertEqual(plan.worktrees, [])
         self.assertTrue(any("PR state unknown" in line for line in plan.kept), plan.kept)
 
+    def test_a_gh_answer_of_an_unexpected_shape_keeps_the_worktree(self) -> None:
+        host = FakeHost()
+        host.add("/w/chb-CHB-1", "CHB-1-x", state="MERGED")
+        host.prs["CHB-1-x"] = ["MERGED"]  # type: ignore[list-item]
+
+        plan = host.plan()
+
+        self.assertEqual(plan.worktrees, [])
+        self.assertTrue(any("unexpected shape" in line for line in plan.kept), plan.kept)
+
+    def test_an_empty_worktree_list_fails_the_plan_without_a_traceback(self) -> None:
+        host = FakeHost()
+        host.worktrees = []
+
+        plan = host.plan()
+
+        self.assertTrue(plan.failed)
+        self.assertEqual((plan.worktrees, plan.volumes), ([], []))
+
     def test_no_command_touches_a_remote(self) -> None:
         host = FakeHost()
         host.add("/w/chb-CHB-1", "CHB-1-x", state="MERGED")
