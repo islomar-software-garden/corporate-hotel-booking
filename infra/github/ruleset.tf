@@ -49,7 +49,7 @@ resource "github_repository_ruleset" "main" {
     # The human can still request a Copilot review by hand from the PR's Reviewers menu.
 
     required_status_checks {
-      # false: the merge queue (below) tests every PR on top of the latest main before it merges,
+      # false: the merge queue (above) tests every PR on top of the latest main before it merges,
       # so a PR no longer needs to be up to date itself (CHB-222; ADR-2ba2, CHB-177).
       strict_required_status_checks_policy = false
 
