@@ -22,8 +22,8 @@
 # have separate groups: a `pull_request` run must not wait behind a review run. `edited` runs have their
 # own group too: an edit can start between a push and that push's `synchronize` run, on the new head.
 #
-# `merge_group` (CHB-219): the merge queue waits for this required check on its own event. The PR passed
-# it before entering the queue, so the job reports success without reading the PR.
+# `merge_group` (CHB-219, CHB-224): the merge queue waits for this required check on its own event. The
+# job passes only if the queued PR's own check of this name passed (scripts/check_queued_pr.py).
 #
 # `edited` re-runs the check when the PR's base branch changes: the diff and the release-age
 # comparison depend on it. `edited` also fires on title and body edits. Those runs evaluate
@@ -52,12 +52,25 @@ jobs:
       contents: read
       pull-requests: read # commits and reviews of the PR
       actions: write # re-run failed runs of the same head after an approval
+      checks: read # on merge_group, the check runs of the queued PR's head (CHB-224)
     steps:
-      # CHB-219: on `merge_group` the PR passed this check before it entered the queue, and the event
-      # carries no pull_request payload. This step reports the pass; the steps below skip.
-      - name: Merge queue (checked on the PR)
+      # CHB-224: a merge group has no pull_request payload. Its run passes only if the queued PR's own
+      # `supply-chain` check runs passed, read from the PR head. The script comes from the tip of main
+      # (base_ref), not base_sha: for a PR queued behind another, base_sha is the entry ahead, not yet
+      # merged. So no queued PR can change the code that checks it. The steps below skip.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'merge_group'
-        run: echo "Checked on the pull request before it entered the merge queue."
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.merge_group.base_ref }}
+      - name: Merge queue (the queued PR's own check passed)
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+        run: python3 -I scripts/check_queued_pr.py --repo "$REPO" --head-ref "$HEAD_REF" --base-ref "$BASE_REF" --check supply-chain
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name != 'merge_group'
         with:
