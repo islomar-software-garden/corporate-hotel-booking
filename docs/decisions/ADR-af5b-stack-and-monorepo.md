@@ -11,7 +11,7 @@
 
 # ADR-af5b: Stack and repository layout
 
-- Status: accepted
+- Status: accepted. The backend decisions are superseded by [ADR-8a8a](ADR-8a8a-two-backends-typescript-leads.md).
 - Date: 2026-11-05
 
 ## Context
