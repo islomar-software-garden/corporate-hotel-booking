@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help setup check-npm dev down clean-dev up check check-backend check-frontend check-deps check-workflows lint-backend lint-frontend test-backend test-frontend test-scripts test e2e format mutate review-agreement infra-plan infra-apply
+.PHONY: help setup check-npm dev down clean-dev clean-worktrees up check check-backend check-frontend check-deps check-workflows lint-backend lint-frontend test-backend test-frontend test-scripts test e2e format mutate review-agreement infra-plan infra-apply
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -33,6 +33,10 @@ down: ## Stop all containers
 clean-dev: ## Remove this checkout's containers and volumes, and loop-detector state older than 7 days
 	docker compose --profile prod down --volumes --remove-orphans
 	python3 -I factory/hooks/warn_edit_loops.py --prune
+
+# CHB-215: runs on the host (git, gh and docker). See factory/clean_worktrees.py for what it keeps.
+clean-worktrees: ## Remove worktrees, local branches and sandbox volumes of merged or closed PRs (DRY_RUN=1: list only)
+	DRY_RUN=$(DRY_RUN) python3 -I factory/clean_worktrees.py
 
 check: check-backend check-frontend check-deps check-workflows ## Lint, typecheck and test everything (the pre-commit gate)
 

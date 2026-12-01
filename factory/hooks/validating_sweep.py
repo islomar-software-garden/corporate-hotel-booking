@@ -18,12 +18,14 @@ The hook adds to the agent's context, before the first prompt:
    newest comment (CHB-171): the human answered in Jira, so the agent resumes them first.
 5. The `make review-agreement` line (factory/review/agreement.py, same tally), and up to 5 merged
    PRs whose last review comment has no human reaction, newest first, with links.
+6. One line naming `make clean-worktrees` when a finished PR left a worktree or a sandbox volume behind
+   (CHB-215, factory/clean_worktrees.py, read only: git, `gh pr list` per branch, docker). Nothing otherwise.
 
 Reads: four Jira searches as the agent account (factory/jira.py; credentials from 1Password through
 the service account) and three GitHub GraphQL queries with the human's `gh` login. It writes nothing.
 
 It fails open: each part that fails prints one line ("Validating sweep failed: <reason>",
-"Review agreement failed: <reason>", "Needs-rebase list failed: <reason>", "In Review check failed: <reason>", "Needs human check failed: <reason>") and the hook exits 0. Every call has a timeout; the parts run
+"Review agreement failed: <reason>", "Needs-rebase list failed: <reason>", "In Review check failed: <reason>", "Needs human check failed: <reason>", "Cleanup check failed: <reason>") and the hook exits 0. Every call has a timeout; the parts run
 in parallel and stop waiting after DEADLINE_SECONDS. A reason is the message of a known error (they
 hold no secret) or only the type name of an unexpected one.
 
@@ -53,6 +55,7 @@ FACTORY = Path(__file__).resolve().parents[1]
 ROOT = FACTORY.parent
 sys.path.insert(0, str(FACTORY))  # python3 -I does not add it
 
+import clean_worktrees  # noqa: E402
 import jira  # noqa: E402
 import op_service_account  # noqa: E402
 import pr_updates  # noqa: E402
@@ -66,6 +69,7 @@ KEYRING_TIMEOUT_SECONDS = 3
 MAX_UNANSWERED = 5
 MAX_QUOTE = 200  # characters of a quoted summary, title or When: line
 PR_PAGES = 3  # 100 PRs a page, newest updated first
+CLEANUP_TIMEOUT_SECONDS = CALL_TIMEOUT_SECONDS  # each git, gh and docker call of the cleanup check
 
 WHEN = re.compile(r"^\s*(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?When:(?:\*\*)?\s*(?P<text>.*?)\s*$")
 DATE = re.compile(
@@ -487,6 +491,24 @@ def _needs_human_lines(read: Callable[[], NeedsHuman]) -> list[str]:
     return owner_answered_lines(issues, agent_id, human_id)
 
 
+# Leftovers of finished PRs (CHB-215)
+
+
+def read_cleanup() -> clean_worktrees.Plan:
+    """What `make clean-worktrees` would remove. It runs only reads."""
+    return clean_worktrees.pending(str(ROOT), clean_worktrees.real_run(CLEANUP_TIMEOUT_SECONDS, ROOT))
+
+
+def cleanup_lines(plan: clean_worktrees.Plan) -> list[str]:
+    """One line when there is something to clean; nothing otherwise."""
+    if not plan.worktrees and not plan.volumes:
+        return []
+    return [
+        f"Leftovers of finished PRs: {len(plan.worktrees)} worktrees and {len(plan.volumes)} sandbox volumes. "
+        f"Run `make -C {ROOT} clean-worktrees` now (`DRY_RUN=1` first lists every action)."
+    ]
+
+
 # Hook
 
 
@@ -519,6 +541,7 @@ def summary(
     read_in_review: Callable[[], list[dict[str, Any]]] = read_in_review,
     read_pulls: Callable[[], dict[str, Any]] = read_pulls,
     read_needs_human: Callable[[], NeedsHuman] = read_needs_human,
+    read_cleanup: Callable[[], clean_worktrees.Plan] = read_cleanup,
 ) -> str:
     parts = [
         ("Needs human check failed", _in_background(lambda: _needs_human_lines(read_needs_human))),
@@ -526,6 +549,7 @@ def summary(
         ("Validating sweep failed", _in_background(lambda: validating_lines(read_issues(), now))),
         ("Needs-rebase list failed", _in_background(lambda: rebase_lines(read_rebase()))),
         ("Review agreement failed", _in_background(lambda: review_lines(read_reviews()))),
+        ("Cleanup check failed", _in_background(lambda: cleanup_lines(read_cleanup()))),
     ]
     end = monotonic() + deadline
     lines = [
@@ -553,13 +577,14 @@ def main(
     read_in_review: Callable[[], list[dict[str, Any]]] = read_in_review,
     read_pulls: Callable[[], dict[str, Any]] = read_pulls,
     read_needs_human: Callable[[], NeedsHuman] = read_needs_human,
+    read_cleanup: Callable[[], clean_worktrees.Plan] = read_cleanup,
 ) -> int:
     try:
         stdin.read()  # the event; the summary does not depend on it
     except (OSError, ValueError):
         pass
     try:
-        context = summary(now or datetime.now(timezone.utc), read_issues, read_reviews, deadline, read_rebase, read_in_review, read_pulls, read_needs_human)
+        context = summary(now or datetime.now(timezone.utc), read_issues, read_reviews, deadline, read_rebase, read_in_review, read_pulls, read_needs_human, read_cleanup)
     except Exception as error:  # noqa: BLE001 - fail open
         context = f"Validating sweep failed: {_reason(error)}\n"
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}}))
