@@ -193,6 +193,10 @@ Ready was named To Do until 2026-11-10 (CHB-153). The rules below apply to it un
   Open means a status outside the Done category; Done and Discarded are closed.
   Text such as "Depends on CHB-<n>" in a description is not read. A ticket's "Dependencies" section says "See the Blocks links."
   Only the human removes a link, in the Jira UI.
+- A "Blocks" link marks only a real dependency: the ticket cannot be done until the other's code, data or decision exists (CHB-235).
+  A preferred order is a rank in Ready, never a link.
+  A link holds until the blocker is Done, live check included. When the other ticket only has to merge first, rank it first instead:
+  on 2026-12-01 CHB-222 waited on CHB-224, whose live check needed CHB-222.
 - Acceptance criteria: a heading that starts with "Acceptance criteria", or a line that holds only that label (any case, bold and a colon allowed),
   with text under it.
   "Acceptance criteria (Validating)" does not count. A top ticket without them is not skipped: the agent writes them
