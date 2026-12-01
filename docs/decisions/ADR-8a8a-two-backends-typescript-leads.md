@@ -25,17 +25,18 @@ This record supersedes the backend part of ADR-af5b (the "Backend" line and the 
 It also supersedes the frontend formatter choice of ADR-af5b: oxfmt replaces Prettier.
 It supersedes the "one service" count of ADR-d5e6: there are two Cloud Run services.
 The rest of the frontend, end-to-end and `factory/` parts of ADR-af5b stay.
+Its end-to-end line (Playwright against the production container) now applies to both backend containers.
 
 ## Decision
 
 - Two backends live in this repository.
   The new one is `backend-typescript/`.
-  The current `backend/` (Python) becomes `backend-python/` in a separate ticket, after the repository transfer (done 2026-12-01).
+  The current `backend/` (Python) becomes `backend-python/` in a separate ticket, after the repository transfer.
   Until then the Python backend stays in `backend/`.
 - Both backends run in production as separate Cloud Run services, with two URLs.
   Python keeps the current URL.
   Both serve the same frontend build.
-  Each service keeps `max-instances=1` and scale to zero, as in ADR-d5e6.
+  Each service keeps `max-instances=1` and scales to zero, as in ADR-d5e6.
   In-memory storage and in-app rate limiting rely on one instance.
   The TypeScript backend goes to production as soon as its code exists.
 - TypeScript leads, Python follows.
