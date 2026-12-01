@@ -11,7 +11,8 @@
 
 # ADR-af5b: Stack and repository layout
 
-- Status: accepted. The backend decisions and the frontend formatter (Prettier) are superseded by [ADR-8a8a](ADR-8a8a-two-backends-typescript-leads.md).
+- Status: accepted. The single-backend and one-container lines, the repository layout line and the frontend formatter (Prettier) are superseded by [ADR-8a8a](ADR-8a8a-two-backends-typescript-leads.md).
+  The Python backend's tooling stays.
 - Date: 2026-11-05
 
 ## Context

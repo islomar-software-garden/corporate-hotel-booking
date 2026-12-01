@@ -22,6 +22,8 @@ ADR-af5b says one backend, in Python with FastAPI.
 On 2026-11-20 the human decided to build a second backend in TypeScript next to the Python one.
 The goals are to compare the two stacks on the same kata and to learn backend TypeScript.
 This record supersedes the backend part of ADR-af5b (the "Backend" line and the one-container line).
+It extends the repository layout line of ADR-af5b with `backend-typescript/`; `backend/` becomes `backend-python/` later.
+The Python backend's tooling in ADR-af5b stays.
 It also supersedes the frontend formatter choice of ADR-af5b: oxfmt replaces Prettier.
 It supersedes the "one service" count of ADR-d5e6: there are two Cloud Run services.
 The rest of the frontend, end-to-end and `factory/` parts of ADR-af5b stay.
@@ -86,6 +88,7 @@ Its end-to-end line (Playwright against the production container) now applies to
 
 ## Open
 
+- The frontend's move from Prettier to oxfmt (`frontend/package.json`, the Makefile, README.md) is a separate ticket, not yet created.
 - The pin of the OpenTelemetry SDK to 0.300.x is provisional.
   The human decided the pin, and the reason is not recorded.
   CHB-226 confirms that `@fastify/otel` works with the pinned SDK, adds a comment and a Dependabot ignore rule, and records the reason.
