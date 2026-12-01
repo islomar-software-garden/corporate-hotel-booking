@@ -181,7 +181,9 @@ class MainTest(unittest.TestCase):
 def merge_group_steps(text: str) -> list[str]:
     """The steps that run only on `merge_group`."""
     steps = re.split(r"\n      - ", text.split("\n    steps:\n", 1)[1])
-    return [step for step in steps if "if: github.event_name == 'merge_group'" in step]
+    found = [step for step in steps if "if: github.event_name == 'merge_group'" in step]
+    assert len(found) == 2, f"expected 2 merge_group steps (checkout, check), found {len(found)}"
+    return found
 
 
 class WorkflowTest(unittest.TestCase):
@@ -198,13 +200,13 @@ class WorkflowTest(unittest.TestCase):
                 self.assertRegex(runs[0], rf"--check {re.escape(check)}\s*$")
                 self.assertIn("checks: read", (ROOT / ".github/workflows" / workflow).read_text())
 
-    def test_the_script_comes_from_main_not_from_the_queued_commit(self):
+    def test_the_script_comes_from_the_tip_of_main_not_from_the_queue(self):
         for workflow in self.WORKFLOWS:
             steps = merge_group_steps((ROOT / ".github/workflows" / workflow).read_text())
             with self.subTest(workflow=workflow):
                 checkouts = [step for step in steps if "actions/checkout@" in step]
                 self.assertEqual(len(checkouts), 1)
-                self.assertIn("ref: ${{ github.event.merge_group.base_sha }}", checkouts[0])
+                self.assertIn("ref: ${{ github.event.merge_group.base_ref }}", checkouts[0])
 
     def test_no_merge_group_step_passes_without_the_script(self):
         for workflow in self.WORKFLOWS:

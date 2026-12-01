@@ -21,6 +21,10 @@ The rule, all fail closed:
 Each queue entry has its own merge group (`pr-<n>`), so each PR is checked by its own entry. That
 holds while the queue merges only non-failing entries (CHB-204 step C3, grouping `ALLGREEN`).
 
+The check runs once, when the merge group starts. An approval dismissed or a review with findings
+after that run passed and before the merge does not stop the merge. The window is the length of
+the queue entry's CI run (minutes).
+
 Usage: check_queued_pr.py --repo OWNER/NAME --head-ref REF --base-ref REF --check NAME
 Environment: GH_TOKEN, a token with `pull-requests: read` and `checks: read`.
 Exit codes: 0 pass, 1 fail, 2 configuration or API error.
@@ -32,6 +36,7 @@ import argparse
 import os
 import re
 import sys
+import urllib.parse
 
 # The workflows run this file with `python3 -I`, which leaves the script's folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -83,7 +88,7 @@ def check_runs(repo: str, head: str, name: str, token: str) -> list[dict]:
     runs: list[dict] = []
     total: object = None
     for page in range(1, MAX_PAGES + 1):
-        body = github_get(f"/repos/{repo}/commits/{head}/check-runs?check_name={name}&filter=all&per_page={PER_PAGE}&page={page}", token)
+        body = github_get(f"/repos/{repo}/commits/{head}/check-runs?check_name={urllib.parse.quote(name, safe='')}&filter=all&per_page={PER_PAGE}&page={page}", token)
         if not isinstance(body, dict) or not isinstance(body.get("check_runs"), list) or not isinstance(body.get("total_count"), int):
             raise Refusal(f"{head}: unexpected check-runs answer")
         runs.extend(body["check_runs"])
