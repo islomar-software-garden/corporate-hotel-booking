@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -362,6 +362,48 @@ class ReadRebaseTest(unittest.TestCase):
         self.assertIn("states: OPEN", sweep.REBASE_QUERY)
 
 
+def _stuck_node(number: int, created: datetime) -> dict:
+    return {
+        "number": number,
+        "url": f"https://github.com/o/r/pull/{number}",
+        "createdAt": created.isoformat(),
+        "mergeable": "CONFLICTING",
+        "reviewDecision": "REVIEW_REQUIRED",
+        "autoMergeRequest": {"enabledAt": "x"},
+    }
+
+
+class StuckTest(unittest.TestCase):
+    """CHB-205: auto-merge PRs still open after 24 hours."""
+
+    def test_the_sweep_names_the_stuck_prs_with_their_reasons(self) -> None:
+        answer = _rebase_answer(_stuck_node(5, NOW - timedelta(hours=25)), _stuck_node(6, NOW - timedelta(hours=23)))
+
+        _, result = _run(read_issues=lambda: ISSUES, read_reviews=lambda: FIXTURE, read_stuck=lambda: answer)
+
+        self.assertIn("Resolve first: they should merge with nobody acting", _context(result))
+        self.assertIn("- #5 https://github.com/o/r/pull/5: review required; conflict\n", _context(result))
+        self.assertNotIn("#6 ", _context(result))
+
+    def test_no_stuck_pr_gives_no_line(self) -> None:
+        self.assertEqual(sweep.stuck_lines(REBASE_NONE, NOW), [])
+
+    def test_a_failed_read_prints_one_line(self) -> None:
+        _, result = _run(read_issues=lambda: ISSUES, read_reviews=lambda: FIXTURE, read_stuck=_fail(sweep.SweepError("gh exited 4")))
+
+        self.assertIn("Stuck PR list failed: gh exited 4", _context(result))
+
+    def test_it_reads_with_the_query_of_the_daily_workflow(self) -> None:
+        calls: list[list[str]] = []
+
+        def gh(command: list[str]) -> dict:
+            calls.append(command)
+            return REBASE_NONE
+
+        sweep.read_stuck(gh)
+        self.assertIn("query=" + sweep.stuck_prs.QUERY, calls[0])
+
+
 class KeyringTimeoutTest(unittest.TestCase):
     def test_names_the_cap_this_hook_uses(self) -> None:
         def slow(*args: object, **kwargs: object) -> object:
@@ -550,6 +592,7 @@ def _run(stdin: str = "{}", **readers: object) -> tuple[int, dict]:
     readers.setdefault("read_needs_human", lambda: ("agent-id", []))
     readers.setdefault("read_pulls", lambda: PULLS_NONE)
     readers.setdefault("read_cleanup", lambda: CLEAN)
+    readers.setdefault("read_stuck", lambda: REBASE_NONE)
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
         code = sweep.main(io.StringIO(stdin), now=NOW, **readers)  # type: ignore[arg-type]

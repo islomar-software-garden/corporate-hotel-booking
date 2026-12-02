@@ -46,6 +46,8 @@ IN_FILE = {
     ".github/workflows/supply-chain.yml": (r"\bOWNER\b",),
     # GraphQL answer fields of the repository owner.
     "factory/pr_updates.py": (r"\bowner, name = repo",),
+    # The GraphQL variable of the repository owner.
+    "factory/stuck_prs.py": (r"owner=\{account\}",),
     # The OWNER environment variable of the supply-chain workflow, read by tests and the CHB-204 dry run.
     "scripts/tests/test_workflow_guards.py": (r"\bOWNER:",),
     "docs/plans/CHB-204/dry-run.sh": (r"'OWNER: ",),

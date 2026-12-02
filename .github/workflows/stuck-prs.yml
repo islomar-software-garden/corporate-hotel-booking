@@ -1,0 +1,46 @@
+# Auto-merge PRs that are still open after 24 hours get a comment with the reason (CHB-205).
+#
+# Why: auto-merge can stop for reasons nobody foresaw: a failed check, a removal from the merge queue,
+# an unresolved review thread. Nothing on the PR tells the human, and without a session no agent looks.
+#
+# What: once a day factory/stuck_prs.py reads the open PRs labelled `dependencies:auto-merge`. It comments
+# on each one older than 24 hours, mentions the human, and comments again only when the reason changes.
+#
+# Trust: the job runs on main and checks out main only. It reads no PR code. The only write is a comment,
+# with the job token: no App key, no secret, no environment.
+name: Stuck PRs
+
+on:
+  schedule:
+    - cron: "23 7 * * *" # after the daily Dependabot run (about 05:15 UTC)
+  # By hand, to see the list now.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: stuck-prs
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: report
+    # The repository ID survives a move or a rename; the name does not (CHB-218).
+    if: github.repository_id == '1447565814' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # checkout, and the head commit's checks
+      checks: read
+      statuses: read
+      pull-requests: write # read the PRs, comment on a stuck one
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Report the auto-merge PRs older than 24 hours
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: python3 -I factory/stuck_prs.py --repo "$REPO"
