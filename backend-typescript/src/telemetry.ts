@@ -11,6 +11,8 @@ import { NodeSDK } from "@opentelemetry/sdk-node";
 import { AlwaysOnSampler, type SpanProcessor } from "@opentelemetry/sdk-trace";
 import type { FastifyPluginCallback } from "fastify";
 
+import type { Env } from "./settings.ts";
+
 export const HEALTH_PATH = "/api/health";
 const SERVICE_NAME = "chb-typescript";
 
@@ -27,7 +29,8 @@ export interface TelemetryOptions {
 
 export function startTelemetry({ version, spanProcessors }: TelemetryOptions): Telemetry {
   const instrumentation = new FastifyOtelInstrumentation({
-    ignorePaths: ({ url }) => url === HEALTH_PATH,
+    // `url` is the request's URL, query string included.
+    ignorePaths: ({ url }) => url.split("?", 1)[0] === HEALTH_PATH,
     // One span per request, without a child span per hook and handler.
     instrumentHooks: false,
     instrumentHandler: false,
@@ -43,10 +46,7 @@ export function startTelemetry({ version, spanProcessors }: TelemetryOptions): T
   return { plugin: instrumentation.plugin(), shutdown: () => sdk.shutdown() };
 }
 
-export function telemetryFromEnv(
-  env: Readonly<Record<string, string | undefined>>,
-  version: string,
-): Telemetry | undefined {
+export function telemetryFromEnv(env: Env, version: string): Telemetry | undefined {
   if (!env["OTEL_EXPORTER_OTLP_ENDPOINT"] || env["OTEL_SDK_DISABLED"]?.toLowerCase() === "true")
     return undefined;
   return startTelemetry({ version });

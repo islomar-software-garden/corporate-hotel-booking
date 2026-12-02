@@ -69,6 +69,7 @@ test("health checks are neither traced nor logged", async () => {
   const { app, lines } = await tracedApp();
 
   await app.inject("/api/health");
+  await app.inject("/api/health?probe=1");
   expect(lines).toEqual([]);
 
   // A later traced request shows that the health check's span is missing, not late.

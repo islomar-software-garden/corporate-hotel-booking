@@ -62,3 +62,15 @@ test("a client error answers its standard phrase, not the message of the code th
   expect(response.statusCode).toBe(409);
   expect(response.json()).toEqual({ detail: "Conflict" });
 });
+
+test("a thrown error never answers with a success or redirect status", async () => {
+  const app = await createApp();
+  app.get("/api/odd", async () => {
+    throw Object.assign(new Error("odd"), { statusCode: 302 });
+  });
+
+  const response = await app.inject("/api/odd");
+
+  expect(response.statusCode).toBe(500);
+  expect(response.json()).toEqual({ detail: "Internal Server Error" });
+});

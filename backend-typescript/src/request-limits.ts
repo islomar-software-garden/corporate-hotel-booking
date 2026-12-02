@@ -7,6 +7,8 @@
 import rateLimit, { type RateLimitOptions } from "@fastify/rate-limit";
 import type { FastifyInstance } from "fastify";
 
+import { type Env, intSetting } from "./settings.ts";
+
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const WINDOW_MILLISECONDS = 60_000;
 
@@ -25,17 +27,6 @@ export const DEFAULT_LIMITS: Readonly<RequestLimits> = {
   trustedProxyHops: 1,
   maxTrackedClients: 10_000,
 };
-
-export type Env = Readonly<Record<string, string | undefined>>;
-
-export function intSetting(env: Env, name: string, fallback: number, minimum: number): number {
-  const raw = env[name];
-  if (raw === undefined || raw === "") return fallback;
-  const value = /^[+-]?\d+$/.test(raw.trim()) ? Number(raw) : Number.NaN;
-  if (!Number.isSafeInteger(value)) throw new Error(`${name} must be an integer, got '${raw}'`);
-  if (value < minimum) throw new Error(`${name} must be at least ${minimum}, got ${value}`);
-  return value;
-}
 
 export function limitsFromEnv(env: Env): RequestLimits {
   return {

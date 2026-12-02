@@ -42,7 +42,8 @@ export async function createApp({
         .code(413)
         .send({ detail: `Request body is larger than ${limits.maxBodyBytes} bytes.` });
     }
-    const status = error.statusCode ?? 500;
+    const thrown = error.statusCode ?? 500;
+    const status = thrown >= 400 && thrown < 600 ? thrown : 500;
     if (status >= 500) request.log.error(error);
     // Never `error.message`: a plugin or a dependency can put internal detail in it.
     return reply.code(status).send({ detail: STATUS_CODES[status] ?? "Error" });

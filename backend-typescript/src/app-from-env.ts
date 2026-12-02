@@ -1,7 +1,8 @@
 /** The production app, built from environment variables. Telemetry fails open: without it the app still serves. */
 import { createApp } from "./app.ts";
 import { loggerOptions } from "./logs.ts";
-import { type Env, intSetting, limitsFromEnv } from "./request-limits.ts";
+import { limitsFromEnv } from "./request-limits.ts";
+import { type Env, intSetting } from "./settings.ts";
 import { type Telemetry, telemetryFromEnv } from "./telemetry.ts";
 
 export interface StartOptions {
