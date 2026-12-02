@@ -1,6 +1,4 @@
 /** Fastify application: the JSON API under /api. It answers like the Python backend (ADR-8a8a). */
-import { STATUS_CODES } from "node:http";
-
 import {
   serializerCompiler,
   validatorCompiler,
@@ -9,6 +7,7 @@ import {
 import Fastify, { type FastifyError, type FastifyServerOptions } from "fastify";
 import { z } from "zod";
 
+import { HttpStatus, isErrorStatus, isServerError, reasonPhrase } from "./http-status.ts";
 import { DEFAULT_LIMITS, limitWrites, type RequestLimits } from "./request-limits.ts";
 import { addSecurityHeaders } from "./security-headers.ts";
 import { HEALTH_PATH, type Telemetry } from "./telemetry.ts";
@@ -35,33 +34,39 @@ export async function createApp({
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
-  app.setNotFoundHandler((_request, reply) => reply.code(404).send({ detail: "Not Found" }));
+  app.setNotFoundHandler((_request, reply) =>
+    reply.code(HttpStatus.NOT_FOUND).send({ detail: reasonPhrase(HttpStatus.NOT_FOUND) }),
+  );
   app.setErrorHandler<FastifyError>((error, request, reply) => {
     if (error.code === "FST_ERR_CTP_BODY_TOO_LARGE") {
       return reply
-        .code(413)
+        .code(HttpStatus.PAYLOAD_TOO_LARGE)
         .send({ detail: `Request body is larger than ${limits.maxBodyBytes} bytes.` });
     }
-    const thrown = error.statusCode ?? 500;
-    const status = thrown >= 400 && thrown < 600 ? thrown : 500;
-    if (status >= 500) request.log.error(error);
+    const thrown = error.statusCode ?? HttpStatus.INTERNAL_SERVER_ERROR;
+    const status = isErrorStatus(thrown) ? thrown : HttpStatus.INTERNAL_SERVER_ERROR;
+    if (isServerError(status)) request.log.error(error);
     // Never `error.message`: a plugin or a dependency can put internal detail in it.
-    return reply.code(status).send({ detail: STATUS_CODES[status] ?? "Error" });
+    return reply.code(status).send({ detail: reasonPhrase(status) });
   });
 
   if (telemetry !== undefined) {
     await app.register(telemetry.plugin);
     app.addHook("onClose", () => telemetry.shutdown());
   }
-  // Before the limits: the 413 and the 429 carry the security headers too.
+  // Before the limits: their error responses carry the security headers too.
   await addSecurityHeaders(app);
   await limitWrites(app, limits);
 
   // Health checks run every few seconds: `warn` drops their request lines from the logs.
-  app.get(HEALTH_PATH, { logLevel: "warn", schema: { response: { 200: Health } } }, async () => ({
-    status: "ok",
-    version,
-  }));
+  app.get(
+    HEALTH_PATH,
+    { logLevel: "warn", schema: { response: { [HttpStatus.OK]: Health } } },
+    async () => ({
+      status: "ok",
+      version,
+    }),
+  );
 
   return app;
 }

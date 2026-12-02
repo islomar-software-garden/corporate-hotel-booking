@@ -3,6 +3,7 @@ import { Writable } from "node:stream";
 import { expect, test } from "vitest";
 
 import { appFromEnv, portFromEnv } from "../src/app-from-env.ts";
+import { HttpStatus } from "../src/http-status.ts";
 import { telemetryFromEnv } from "../src/telemetry.ts";
 
 function logSink() {
@@ -31,7 +32,7 @@ test("when telemetry setup fails, the app logs one warning and serves", async ()
 
   const app = await appFromEnv({}, { stream, startTelemetry });
 
-  expect((await app.inject("/api/health")).statusCode).toBe(200);
+  expect((await app.inject("/api/health")).statusCode).toBe(HttpStatus.OK);
   expect(lines).toHaveLength(1);
   expect(lines[0]).toMatchObject({
     severity: "WARNING",

@@ -7,6 +7,7 @@
 import rateLimit, { type RateLimitOptions } from "@fastify/rate-limit";
 import type { FastifyInstance } from "fastify";
 
+import { HttpStatus } from "./http-status.ts";
 import { type Env, intSetting } from "./settings.ts";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -88,7 +89,7 @@ export async function limitWrites(app: FastifyInstance, limits: RequestLimits): 
     const result = await count(request);
     if (result.isAllowed || !result.isExceeded) return;
     return reply
-      .code(429)
+      .code(HttpStatus.TOO_MANY_REQUESTS)
       .header("retry-after", String(Math.max(1, result.ttlInSeconds)))
       .send({ detail: "Too many requests. Try again later." });
   });

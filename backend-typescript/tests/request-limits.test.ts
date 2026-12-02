@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { createApp } from "../src/app.ts";
+import { HttpStatus } from "../src/http-status.ts";
 import {
   clientIp,
   DEFAULT_LIMITS,
@@ -40,7 +41,7 @@ describe("body size", () => {
 
     const response = await write(101);
 
-    expect(response.statusCode).toBe(413);
+    expect(response.statusCode).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
     expect(response.json()).toEqual({ detail: "Request body is larger than 100 bytes." });
     expect(response.headers).toHaveProperty("content-security-policy");
   });
@@ -50,7 +51,7 @@ describe("body size", () => {
 
     const response = await write(100);
 
-    expect(response.statusCode).toBe(200);
+    expect(response.statusCode).toBe(HttpStatus.OK);
     expect(response.json()).toEqual({ size: 100 });
   });
 
@@ -64,7 +65,7 @@ describe("body size", () => {
       payload: Readable.from([Buffer.alloc(60, "x"), Buffer.alloc(60, "x")]),
     });
 
-    expect(response.statusCode).toBe(413);
+    expect(response.statusCode).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
   });
 });
 
@@ -78,11 +79,11 @@ describe("rate of writes", () => {
 
   test("requests over the rate get 429 with Retry-After and the security headers", async () => {
     const { write } = await appWithEcho(SMALL);
-    for (let i = 0; i < 3; i++) expect((await write(1)).statusCode).toBe(200);
+    for (let i = 0; i < 3; i++) expect((await write(1)).statusCode).toBe(HttpStatus.OK);
 
     const blocked = await write(1);
 
-    expect(blocked.statusCode).toBe(429);
+    expect(blocked.statusCode).toBe(HttpStatus.TOO_MANY_REQUESTS);
     expect(blocked.headers["retry-after"]).toBe("60");
     expect(blocked.json()).toEqual({ detail: "Too many requests. Try again later." });
     expect(blocked.headers).toHaveProperty("content-security-policy");
@@ -96,14 +97,14 @@ describe("rate of writes", () => {
     expect((await write(1)).headers["retry-after"]).toBe("30");
 
     vi.setSystemTime(1_060_001);
-    expect((await write(1)).statusCode).toBe(200);
+    expect((await write(1)).statusCode).toBe(HttpStatus.OK);
   });
 
   test("reads are not limited", async () => {
     const { app } = await appWithEcho(SMALL);
 
     for (let i = 0; i < 20; i++) {
-      expect((await app.inject("/api/health")).statusCode).toBe(200);
+      expect((await app.inject("/api/health")).statusCode).toBe(HttpStatus.OK);
     }
   });
 
@@ -111,30 +112,36 @@ describe("rate of writes", () => {
     const { app, write } = await appWithEcho(SMALL);
     await write(1);
     await write(1, {}, "PUT");
-    expect((await app.inject({ method: "DELETE", url: "/api/nope" })).statusCode).toBe(404);
+    expect((await app.inject({ method: "DELETE", url: "/api/nope" })).statusCode).toBe(
+      HttpStatus.NOT_FOUND,
+    );
 
-    expect((await write(1)).statusCode).toBe(429);
-    expect((await app.inject({ method: "DELETE", url: "/api/nope" })).statusCode).toBe(429);
+    expect((await write(1)).statusCode).toBe(HttpStatus.TOO_MANY_REQUESTS);
+    expect((await app.inject({ method: "DELETE", url: "/api/nope" })).statusCode).toBe(
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
   });
 
   test("each client has its own budget, and a forged left entry does not change the client", async () => {
     const { write } = await appWithEcho(SMALL);
     for (let i = 0; i < 3; i++) await write(1, { "x-forwarded-for": `10.0.0.${i}, 198.51.100.1` });
 
-    expect((await write(1, { "x-forwarded-for": "10.9.9.9, 198.51.100.1" })).statusCode).toBe(429);
-    expect((await write(1, { "x-forwarded-for": "198.51.100.2" })).statusCode).toBe(200);
+    expect((await write(1, { "x-forwarded-for": "10.9.9.9, 198.51.100.1" })).statusCode).toBe(
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+    expect((await write(1, { "x-forwarded-for": "198.51.100.2" })).statusCode).toBe(HttpStatus.OK);
   });
 
   test("the table of clients stays bounded: the oldest client is forgotten", async () => {
     const { write } = await appWithEcho({ ...SMALL, writesPerMinute: 1, maxTrackedClients: 2 });
     const from = (ip: string) => write(1, { "x-forwarded-for": ip });
     await from("198.51.100.1");
-    expect((await from("198.51.100.1")).statusCode).toBe(429);
+    expect((await from("198.51.100.1")).statusCode).toBe(HttpStatus.TOO_MANY_REQUESTS);
 
     await from("198.51.100.2");
     await from("198.51.100.3");
 
-    expect((await from("198.51.100.1")).statusCode).toBe(200);
+    expect((await from("198.51.100.1")).statusCode).toBe(HttpStatus.OK);
   });
 });
 

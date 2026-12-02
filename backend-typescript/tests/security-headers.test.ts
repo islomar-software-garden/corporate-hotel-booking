@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 
 import { createApp } from "../src/app.ts";
+import { HttpStatus } from "../src/http-status.ts";
 
 function directives(csp: unknown): Record<string, string> {
   const parts = String(csp)
@@ -46,7 +47,7 @@ test("an error answers 500 without its message, with the headers", async () => {
 
   const response = await app.inject("/api/boom");
 
-  expect(response.statusCode).toBe(500);
+  expect(response.statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
   expect(response.json()).toEqual({ detail: "Internal Server Error" });
   expect(response.headers).toHaveProperty("content-security-policy");
 });
@@ -54,23 +55,23 @@ test("an error answers 500 without its message, with the headers", async () => {
 test("a client error answers its standard phrase, not the message of the code that threw it", async () => {
   const app = await createApp();
   app.get("/api/conflict", async () => {
-    throw Object.assign(new Error("secret detail"), { statusCode: 409 });
+    throw Object.assign(new Error("secret detail"), { statusCode: HttpStatus.CONFLICT });
   });
 
   const response = await app.inject("/api/conflict");
 
-  expect(response.statusCode).toBe(409);
+  expect(response.statusCode).toBe(HttpStatus.CONFLICT);
   expect(response.json()).toEqual({ detail: "Conflict" });
 });
 
 test("a thrown error never answers with a success or redirect status", async () => {
   const app = await createApp();
   app.get("/api/odd", async () => {
-    throw Object.assign(new Error("odd"), { statusCode: 302 });
+    throw Object.assign(new Error("odd"), { statusCode: HttpStatus.FOUND });
   });
 
   const response = await app.inject("/api/odd");
 
-  expect(response.statusCode).toBe(500);
+  expect(response.statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
   expect(response.json()).toEqual({ detail: "Internal Server Error" });
 });
