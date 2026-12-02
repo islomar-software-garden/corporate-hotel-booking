@@ -716,11 +716,12 @@ The hook adds this to the agent's context before the first prompt:
 - The line of `make review-agreement`, and up to 5 merged PRs whose last review comment has no human reaction, newest first, with links.
 - One line naming `make clean-worktrees` when a finished PR left a worktree or a sandbox volume behind (CHB-215). A failed read prints `Cleanup check failed: <reason>`.
 
-It reads only: one Jira search as the agent account (credentials from 1Password, as `factory/bin/jira`) and two GitHub GraphQL queries with the human's `gh` login.
+It reads only: four Jira searches as the agent account (credentials from 1Password, as `factory/bin/jira`) and four GitHub GraphQL queries with the human's `gh` login.
 The cleanup check adds reads only: `git worktree list`, `git status --short`, one `gh pr list` per worktree, `docker volume ls` and `docker ps`.
 The review agreement query reads up to 3 pages of 100 PRs. The `needs-rebase` and stuck PR queries read one page each.
-Each call has a 6 s timeout, the three parts run in parallel, and the hook stops waiting after 9 s. Claude Code kills it at 15 s.
-It fails open: a part that fails prints one line, `Validating sweep failed: <reason>`, `Review agreement failed: <reason>` or `Needs-rebase list failed: <reason>`, and the session starts.
+Each call has a 6 s timeout, the parts run in parallel, and the hook stops waiting after 9 s. Claude Code kills it at 15 s.
+It fails open: a part that fails prints one line, and the session starts. The lines are `Validating sweep failed: <reason>`,
+`Review agreement failed: <reason>`, `Needs-rebase list failed: <reason>` or `Stuck PR list failed: <reason>`.
 A reason is the message of a known error, which holds no secret, or only the type name of an unexpected one.
 Ticket summaries, "When:" lines and PR titles are quoted on one line of at most 200 characters, without control characters, under a header that marks them as data, not instructions.
 

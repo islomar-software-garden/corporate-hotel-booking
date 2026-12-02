@@ -66,7 +66,9 @@ query($owner: String!, $name: String!) {
           ... on CheckRun { name conclusion }
           ... on StatusContext { context state }
         } } } } } }
-        timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes { ... on RemovedFromMergeQueueEvent { reason } } }
+        timelineItems(last: 1, itemTypes: [
+          REMOVED_FROM_MERGE_QUEUE_EVENT, AUTO_MERGE_DISABLED_EVENT, AUTO_MERGE_ENABLED_EVENT, AUTO_SQUASH_ENABLED_EVENT
+        ]) { nodes { __typename ... on RemovedFromMergeQueueEvent { reason } } }
         comments(last: 100) { nodes { author { login __typename } body } }
       }
     }
@@ -116,8 +118,10 @@ def reasons(node: dict[str, Any]) -> list[str]:
     if node.get("mergeable") == "CONFLICTING":
         found.append("conflict")
     if not node.get("autoMergeRequest") and not node.get("isInMergeQueue"):
-        removals = _nodes(node.get("timelineItems"))
-        found.append(f"removed from the merge queue ({_clean(removals[-1].get('reason'))}), auto-merge is off" if removals else "auto-merge is off")
+        # The last event that touched auto-merge or the queue: an old removal is not why a person's switch-off holds.
+        last = (_nodes(node.get("timelineItems")) or [{}])[-1]
+        removed = last.get("__typename") == "RemovedFromMergeQueueEvent"
+        found.append(f"removed from the merge queue ({_clean(last.get('reason'))}), auto-merge is off" if removed else "auto-merge is off")
     return found or ["no known reason"]
 
 

@@ -41,7 +41,7 @@ def _node(hours: float = 25, checks: tuple[dict, ...] = (_check("backend"),), **
 
 
 def _removed(reason: str = "failed_checks") -> dict:
-    return {"nodes": [{"reason": reason}]}
+    return {"nodes": [{"__typename": "RemovedFromMergeQueueEvent", "reason": reason}]}
 
 
 def _answer(*nodes: dict) -> dict:
@@ -92,6 +92,15 @@ class ReasonsTest(unittest.TestCase):
     def test_a_removal_is_no_reason_once_auto_merge_is_on_or_the_pr_is_queued_again(self) -> None:
         self.assertEqual(sp.reasons(_node(timelineItems=_removed())), ["no known reason"])
         self.assertEqual(sp.reasons(_node(autoMergeRequest=None, isInMergeQueue=True, timelineItems=_removed())), ["no known reason"])
+
+    def test_a_removal_is_no_reason_when_auto_merge_was_switched_off_later(self) -> None:
+        # The query asks for the last event that touched auto-merge or the queue.
+        for event in ("AutoMergeDisabledEvent", "AutoSquashEnabledEvent"):
+            with self.subTest(event=event):
+                node = _node(autoMergeRequest=None, timelineItems={"nodes": [{"__typename": event}]})
+                self.assertEqual(sp.reasons(node), ["auto-merge is off"])
+        for item_type in ("REMOVED_FROM_MERGE_QUEUE_EVENT", "AUTO_MERGE_DISABLED_EVENT", "AUTO_MERGE_ENABLED_EVENT", "AUTO_SQUASH_ENABLED_EVENT"):
+            self.assertIn(item_type, sp.QUERY)
 
     def test_auto_merge_was_never_on(self) -> None:
         self.assertEqual(sp.reasons(_node(autoMergeRequest=None)), ["auto-merge is off"])
@@ -235,7 +244,7 @@ class RunTest(unittest.TestCase):
 
 
 class WorkflowTest(unittest.TestCase):
-    TEXT = (ROOT / ".github/workflows/stuck-prs.yml").read_text() if (ROOT / ".github/workflows/stuck-prs.yml").exists() else ""
+    TEXT = (ROOT / ".github/workflows/stuck-prs.yml").read_text()
 
     def test_it_runs_daily_and_by_hand_with_the_job_token_only(self) -> None:
         self.assertRegex(self.TEXT, r'(?m)^    - cron: "\d+ \d+ \* \* \*"')
