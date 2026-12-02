@@ -25,9 +25,9 @@ The rule, all fail closed:
 Each queue entry has its own merge group (`pr-<n>`), so each PR is checked by its own entry. That
 holds while the queue merges only non-failing entries (CHB-204 step C3, grouping `ALLGREEN`).
 
-The check runs when the merge group starts, and ends with its first full answer. An approval dismissed or a review with findings
-after that run passed and before the merge does not stop the merge. The window is the length of
-the queue entry's CI run (minutes).
+The check starts with the merge group. It ends when no run is unfinished, when a finished run is not
+green, or after WAIT_SECONDS. An approval dismissed or a review with findings after it passed and
+before the merge does not stop the merge. The window is the length of the queue entry's CI run (minutes).
 
 Usage: check_queued_pr.py --repo OWNER/NAME --head-ref REF --base-ref REF --check NAME
 Environment: GH_TOKEN, a token with `pull-requests: read` and `checks: read`.
