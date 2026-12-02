@@ -19,6 +19,11 @@
 - Amended 2026-11-15 (CHB-13): the planner also holds `roles/serviceusage.serviceUsageConsumer`, with the human's approval.
   The first real plan on PR #125 failed with a 403 on `serviceusage.services.use`, because the provider bills API calls to the project (`user_project_override`).
   The role holds `get`, `list` and `test` permissions plus `serviceusage.services.use`. It cannot enable or disable an API or change a resource.
+- Amended 2026-12-02 (CHB-175): the planner will work only inside the GitHub environment `terraform-plan`, where the human approves each run.
+  Reason: a workflow written on a branch can print the state, and the repository is public.
+  It takes two pull requests. The first creates the environment. The second adds it to the planner's condition and to the plan job.
+  The order matters: GitHub creates an environment that a workflow names and that does not exist, with no protection.
+  Workflows from forks also need an approval for every external contributor (`infra/github/guards.tf`).
 
 ## Context
 

@@ -1,4 +1,4 @@
-# Deployment environments. Each one admits jobs from the main branch only (CHB-87).
+# Deployment environments. Each one admits jobs from the main branch only (CHB-87), except terraform-plan (below).
 #
 # A same-repository branch can add a `pull_request` workflow, and that branch copy runs with
 # repository secrets. Environment secrets limited to main never reach it: a `pull_request` job
@@ -40,4 +40,22 @@ resource "github_repository_environment_deployment_policy" "main" {
   repository     = github_repository.this.name
   environment    = each.value.environment
   branch_pattern = "main"
+}
+
+# The Terraform plan of a pull request (CHB-175, ADR-3c1f). The planner reads the Terraform state, which holds
+# private values, and a pull request runs its own copy of the workflow. So each run needs the human's approval.
+#
+# No branch policy: the job runs on refs/pull/N/merge, which a main-only policy refuses. The approval is the protection.
+# The environment must exist before a workflow names it: GitHub creates a missing one with no protection.
+resource "github_repository_environment" "terraform_plan" {
+  repository  = github_repository.this.name
+  environment = "terraform-plan"
+
+  can_admins_bypass = false
+  # A run that the human started cannot be approved by the human. Agent and Dependabot pushes start the runs.
+  prevent_self_review = true
+
+  reviewers {
+    users = [966013] # the human's GitHub user ID, which a change of login keeps
+  }
 }
