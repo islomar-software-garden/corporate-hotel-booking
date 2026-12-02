@@ -51,13 +51,26 @@ class HelpTest(unittest.TestCase):
         self.assertIn(linter, readme_line)
 
 
+    def test_lint_backend_typescript_names_the_tools_it_runs(self) -> None:
+        scripts = json.loads((ROOT / "backend-typescript" / "package.json").read_text())["scripts"]
+        help_line = next(line for line in _make("help") if line.split()[0] == "lint-backend-typescript")
+        readme = (ROOT / "README.md").read_text().splitlines()
+        readme_line = next(line for line in readme if line.startswith("make lint-backend-typescript"))
+
+        for script in ("format:check", "lint", "typecheck"):
+            tool = scripts[script].split()[0]
+            self.assertIn(tool, help_line)
+            self.assertIn(tool, readme_line)
+
+
 class TestTargetTest(unittest.TestCase):
     def test_make_test_runs_only_the_tests(self) -> None:
         commands = _make("-n", "test")
         text = "\n".join(commands)
 
         self.assertIn("pytest", text)
-        self.assertIn("npm test", text)
+        self.assertIn("cd frontend && npm test", text)
+        self.assertIn("cd backend-typescript && npm test", text)
         self.assertIn("unittest discover -s scripts/tests", text)
         self.assertIn("unittest discover -s factory/tests", text)
         self.assertEqual([c for c in commands if any(word in c for word in CHECKS)], [])

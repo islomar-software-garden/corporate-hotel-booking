@@ -89,11 +89,11 @@ Its end-to-end line (Playwright against the production container) now applies to
 ## Open
 
 - The frontend's move from Prettier to oxfmt (`frontend/package.json`, the Makefile, README.md) is a separate ticket, not yet created.
-- The pin of the OpenTelemetry SDK to 0.300.x is provisional.
-  The human decided the pin, and the reason is not recorded.
-  CHB-226 confirms that `@fastify/otel` works with the pinned SDK, adds a comment and a Dependabot ignore rule, and records the reason.
-  `@fastify/otel` 1.0.2 declares the peer `@opentelemetry/api` `>=1.10.0 <1.11.0`.
-  Its compatibility with SDK 0.300.x is not checked.
+- When to move the OpenTelemetry SDK off 0.300.x.
+  Checked in CHB-226 (2026-12-02): `@fastify/otel` 1.0.1 depends on `@opentelemetry/instrumentation` `^0.300.0`, and its tests pass with SDK 0.300.0.
+  `@fastify/otel` 1.0.2 depends on `^0.301.0`, so it is held back too.
+  The SDK and `@fastify/otel` move together, in one PR (`.github/dependabot.yml`).
+  Why the human chose 0.300.x is still not recorded.
 - The Node.js LTS version and the place of its version file (CHB-226 says "same version file as the frontend").
 - Where the contract file and the "expected to fail on Python" list live, and how the e2e suite selects its target backend.
 - A shared database: when, which one, and how the schema is changed.

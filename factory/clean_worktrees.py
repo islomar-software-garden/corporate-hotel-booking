@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """`make clean-worktrees`: remove the worktrees, local branches and sandbox volumes of finished PRs (CHB-215).
 
-Each agent ticket leaves a git worktree, a local branch and a `chb-sandbox-nm-*` Docker volume
-(`.devcontainer/run`, the frontend/node_modules of one checkout). This script removes them once the PR is done.
+Each agent ticket leaves a git worktree, a local branch and two `chb-sandbox-nm-*` Docker volumes
+(`.devcontainer/run`, the node_modules of frontend/ and backend-typescript/ of one checkout). This script removes them once the PR is done.
 
 Worktrees. For each entry of `git worktree list --porcelain` other than the first (the main checkout):
 - kept: the checkout the command runs from, a detached HEAD, a locked entry, an entry whose folder is gone;
@@ -13,7 +13,7 @@ Worktrees. For each entry of `git worktree list --porcelain` other than the firs
   `-D` because a squash merge never makes the branch part of main. A failed removal keeps the branch and its volume.
 
 Volumes. A volume name holds the first 12 hex digits of the sha256 of its checkout path; the hash cannot be reversed.
-So a volume is removed when it matches `chb-sandbox-nm-<12 hex>`, its hash is not the hash of a known existing
+So a volume is removed when it matches `chb-sandbox-nm-<12 hex>` or `chb-sandbox-nm-ts-<12 hex>`, its hash is not the hash of a known existing
 checkout, and `docker ps -a --filter volume=<name>` lists no container. Known checkouts: the worktrees that stay,
 the main checkout, and every folder next to the main checkout (other clones and old folders that still exist).
 A checkout elsewhere on disk that is not a worktree of this repository is not known: its volume is removed and
@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import TextIO
 
 ROOT = Path(__file__).resolve().parents[1]
-VOLUME = re.compile(r"^chb-sandbox-nm-[0-9a-f]{12}$")
+VOLUME = re.compile(r"^chb-sandbox-nm-(ts-)?[0-9a-f]{12}$")
 DRY_RUN_HEADER = "DRY_RUN: nothing is changed. A real run would do this:"
 TIMEOUT_SECONDS = 30
 GH_WORKERS = 8
@@ -61,8 +61,8 @@ def _launcher() -> object:
     return module
 
 
-def node_modules_volume(top: str) -> str:
-    return _launcher().node_modules_volume(top)  # type: ignore[attr-defined,no-any-return]
+def node_modules_volumes(top: str) -> list[str]:
+    return _launcher().node_modules_volumes(top)  # type: ignore[attr-defined,no-any-return]
 
 
 @dataclass(frozen=True)
@@ -175,8 +175,8 @@ def plan(root: str, run: Run, exists: Callable[[str], bool], listdir: Callable[[
     going = {w.path for w in result.worktrees}
     staying = [e["worktree"] for e in entries if e["worktree"] not in going and exists(e["worktree"])]
     neighbours = [p for p in listdir(str(Path(main).parent)) if p not in going]
-    known = {node_modules_volume(str(Path(p).resolve())) for p in [*staying, *neighbours]}
-    by_removed = {node_modules_volume(str(Path(w.path).resolve())): w.path for w in result.worktrees}
+    known = {v for p in [*staying, *neighbours] for v in node_modules_volumes(str(Path(p).resolve()))}
+    by_removed = {v: w.path for w in result.worktrees for v in node_modules_volumes(str(Path(w.path).resolve()))}
 
     code, names = run(["docker", "volume", "ls", "-q", "--filter", "name=chb-sandbox-nm-"])
     if code != 0:

@@ -61,11 +61,13 @@ make down    # stop the containers
 make clean-dev  # remove this checkout's containers and volumes (run it when done with make dev in a worktree)
 make clean-worktrees  # remove worktrees, local branches and sandbox volumes of merged or closed PRs (DRY_RUN=1 lists only)
 make check   # lint, typecheck and tests (the pre-commit gate); agents: .devcontainer/run make check
-make test    # only the tests: backend, frontend, scripts and factory
+make test    # only the tests: both backends, frontend, scripts and factory
 make test-backend   # only the backend tests
+make test-backend-typescript  # only the TypeScript backend's tests
 make test-frontend  # only the frontend tests
 make test-scripts   # only the scripts and factory tests
 make lint-backend   # lint and typecheck the backend: ruff and pyright
+make lint-backend-typescript  # lint, typecheck and build the TypeScript backend: oxfmt, oxlint, tsc and rolldown
 make lint-frontend  # lint and typecheck the frontend: prettier, oxlint and tsc
 make check-workflows  # scan .github/workflows with zizmor (see CI below)
 make format  # format all code
@@ -210,12 +212,13 @@ What the container gets:
 
 - No secret. No host environment variable, keyring, 1Password, Claude Code or Jira access. Commands that need a secret (`factory/bin/as-agent`, `factory/bin/jira`, `git push`) run on the host.
 - The checkout, read-only, at its own path, so git worktrees work.
-  Only `backend/` and `frontend/` are writable: the container cannot change a hook, script or Makefile that the host runs.
-  Changes in those two folders show in `git status`; files git ignores there do not.
+  Only `backend/`, `backend-typescript/` and `frontend/` are writable: the container cannot change a hook, script or Makefile that the host runs.
+  Changes in those folders show in `git status`; files git ignores there do not.
   An empty folder hides the host's Python environment in backend/ (`.venv`), if it has one.
-  If the container makes that `.venv`, or a `.git` or bare repository in either folder, the launcher stops with exit code 3: the host could run code from it.
-- The frontend's installed packages in a Docker volume per checkout (`chb-sandbox-nm-<hash>`), apart from the host folder.
-  `npm ci` runs there when `frontend/package-lock.json` changes.
+  If the container makes that `.venv`, or a `.git` or bare repository in a writable folder, the launcher stops with exit code 3: the host could run code from it.
+- The installed packages of `frontend/` and `backend-typescript/` in one Docker volume each per checkout
+  (`chb-sandbox-nm-<hash>` and `chb-sandbox-nm-ts-<hash>`), apart from the host folders.
+  `npm ci` runs there when the folder's `package-lock.json` changes.
 - A cache volume for uv and npm (`chb-sandbox-cache`).
 - Outbound HTTPS only to the hosts in `.devcontainer/allowed-hosts.txt`.
 
@@ -245,6 +248,7 @@ Limits:
 |---|---|
 | `.devcontainer/` | Sandbox container for third-party code, egress allow list |
 | `backend/` | FastAPI app, Python 3.15, uv |
+| `backend-typescript/` | Fastify app, TypeScript, npm. Not deployed yet (ADR-8a8a) |
 | `frontend/` | React + TypeScript, Vite |
 | `e2e/` | Playwright tests against the production container |
 | `factory/` | Agent workflows, orchestrator, notifier |

@@ -54,7 +54,7 @@ A release-age delay keeps those versions out.
 
 ### Dependabot (`.github/dependabot.yml`)
 
-- Ecosystems: `github-actions`, `uv` (`backend/`), `npm` (`frontend/`, `e2e/`), `docker` (`Dockerfile`), `docker-compose` (`compose.yaml`).
+- Ecosystems: `github-actions`, `uv` (`backend/`), `npm` (`backend-typescript/`, `frontend/`, `e2e/`), `docker` (`Dockerfile`), `docker-compose` (`compose.yaml`).
 - Schedule: daily (Dependabot runs `daily` Monday to Friday), 06:00 Europe/Madrid. At most 5 open PRs per block.
   The cooldown keeps fresh releases out; the schedule adds no protection, only delay. Weekly until CHB-135 (2026-11-08).
 - Versioning: `increase` for npm and uv. This is an app: the manifest floor follows the lockfile.

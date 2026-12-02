@@ -19,7 +19,7 @@ import plan  # noqa: E402
 from docs_list import ci_docs_only, main  # noqa: E402
 
 CI = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
-TEST_JOBS = ("backend", "frontend", "e2e")
+TEST_JOBS = ("backend", "backend-typescript", "frontend", "e2e")
 
 
 class OneSourceOfTruthTest(unittest.TestCase):
@@ -179,6 +179,17 @@ class CiWorkflowTest(unittest.TestCase):
         job = _job(self.text, "e2e")
         self.assertIn("needs.backend.result == 'success'", job)
         self.assertIn("needs.frontend.result == 'success'", job)
+
+    def test_e2e_fails_when_backend_typescript_did_not_succeed(self) -> None:
+        """CHB-226: `backend-typescript` is not a required check, and a job skipped by `if:` counts as passed.
+        So the required `e2e` job runs and fails in its first step: a red TypeScript job blocks the merge."""
+        job = _job(self.text, "e2e")
+        condition = re.search(r"^    if: (.*?)(?=^    [a-z-]+:)", job, re.MULTILINE | re.DOTALL)
+        self.assertRegex(job, r"(?m)^    needs: \[.*\bbackend-typescript\b.*\]$")
+        self.assertNotIn("backend-typescript", condition.group(1))  # type: ignore[union-attr]
+        first_step = job.split("    steps:\n", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("needs.backend-typescript.result", first_step)
+        self.assertIn('[ "$RESULT" = success ]', first_step)
 
     def test_test_jobs_keep_their_names(self) -> None:
         # The required contexts in infra/github/ruleset.tf are the job ids.
