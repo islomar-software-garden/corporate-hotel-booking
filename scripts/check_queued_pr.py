@@ -17,13 +17,17 @@ The rule, all fail closed:
 - In every check suite (one per workflow run: `pull_request`, `edited`, `pull_request_review`) the
   newest check run of that name is completed with conclusion `success`. A failed run of the head
   keeps the PR's required check red too; a re-run adds a newer run to the same suite.
+- While the only obstacle is an unfinished run, the script reads again every PAUSE_SECONDS, for at most
+  WAIT_SECONDS (CHB-240). An approval or an edit of the PR starts a new run, and the queue can start
+  right after it: on 2026-12-02 #199 lost its place to a run that passed 15 s later, and GitHub also
+  switched its auto-merge off. A finished run that is not green fails at once.
 
 Each queue entry has its own merge group (`pr-<n>`), so each PR is checked by its own entry. That
 holds while the queue merges only non-failing entries (CHB-204 step C3, grouping `ALLGREEN`).
 
-The check runs once, when the merge group starts. An approval dismissed or a review with findings
-after that run passed and before the merge does not stop the merge. The window is the length of
-the queue entry's CI run (minutes).
+The check starts with the merge group. It ends when no run is unfinished, when a finished run is not
+green, or after WAIT_SECONDS. An approval dismissed or a review with findings after it passed and
+before the merge does not stop the merge. The window is the length of the queue entry's CI run (minutes).
 
 Usage: check_queued_pr.py --repo OWNER/NAME --head-ref REF --base-ref REF --check NAME
 Environment: GH_TOKEN, a token with `pull-requests: read` and `checks: read`.
@@ -36,7 +40,9 @@ import argparse
 import os
 import re
 import sys
+import time
 import urllib.parse
+from collections.abc import Callable
 
 # The workflows run this file with `python3 -I`, which leaves the script's folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -48,6 +54,8 @@ GITHUB_ACTIONS_APP_ID = 15368
 QUEUE_REF = re.compile(r"(?:refs/heads/)?gh-readonly-queue/(?P<base>.+)/pr-(?P<pr>[1-9][0-9]*)-[0-9a-f]{40}")
 PER_PAGE = 100
 MAX_PAGES = 10
+WAIT_SECONDS = 180  # below the `timeout-minutes` of the jobs that run this script
+PAUSE_SECONDS = 10
 
 
 class Refusal(Exception):
@@ -100,8 +108,8 @@ def check_runs(repo: str, head: str, name: str, token: str) -> list[dict]:
     return runs
 
 
-def check_problems(runs: list[dict], name: str) -> list[str]:
-    """Why the check named `name` is not green on the head; empty when it is."""
+def newest_runs(runs: list[dict], name: str) -> list[dict]:
+    """The newest check run of that name from GitHub Actions in each check suite."""
     newest: dict[object, dict] = {}
     for run in runs:
         if run.get("name") != name or (run.get("app") or {}).get("id") != GITHUB_ACTIONS_APP_ID:
@@ -109,16 +117,29 @@ def check_problems(runs: list[dict], name: str) -> list[str]:
         suite = (run.get("check_suite") or {}).get("id")
         if suite not in newest or run["id"] > newest[suite]["id"]:
             newest[suite] = run
+    return list(newest.values())
+
+
+def only_unfinished(runs: list[dict], name: str) -> bool:
+    """True when the check is not green yet only because a run has not finished."""
+    newest = newest_runs(runs, name)
+    finished = [run for run in newest if run.get("status") == "completed"]
+    return len(finished) < len(newest) and all(run.get("conclusion") == "success" for run in finished)
+
+
+def check_problems(runs: list[dict], name: str) -> list[str]:
+    """Why the check named `name` is not green on the head; empty when it is."""
+    newest = newest_runs(runs, name)
     if not newest:
         return [f"no `{name}` check run from GitHub Actions on the PR head"]
     return [
         f"`{name}` check run {run['id']}: status {run.get('status')!r}, conclusion {run.get('conclusion')!r}"
-        for run in newest.values()
+        for run in newest
         if run.get("status") != "completed" or run.get("conclusion") != "success"
     ]
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", required=True)
     parser.add_argument("--head-ref", required=True, help="github.event.merge_group.head_ref")
@@ -131,8 +152,15 @@ def main(argv: list[str]) -> int:
         return 2
     try:
         number, base = queued_pr(args.head_ref, args.base_ref)
-        head = pr_head(github_get(f"/repos/{args.repo}/pulls/{number}", token), number, base)
-        problems = check_problems(check_runs(args.repo, head, args.check, token), args.check)
+        deadline = clock() + WAIT_SECONDS
+        while True:
+            head = pr_head(github_get(f"/repos/{args.repo}/pulls/{number}", token), number, base)
+            runs = check_runs(args.repo, head, args.check, token)
+            if not only_unfinished(runs, args.check) or clock() >= deadline:
+                break
+            print(f"PR #{number} head {head}: a `{args.check}` check run has not finished, reading again in {PAUSE_SECONDS} s.", flush=True)
+            sleep(PAUSE_SECONDS)
+        problems = check_problems(runs, args.check)
     except (Refusal, OSError, ValueError, KeyError, TypeError) as error:
         print(f"::error::cannot verify the queued PR's `{args.check}` check: {error}")
         return 2

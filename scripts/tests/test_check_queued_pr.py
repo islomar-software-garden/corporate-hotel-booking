@@ -1,4 +1,4 @@
-"""On `merge_group`, `supply-chain` and `triage` pass only if the queued PR's own check passed (CHB-224)."""
+"""On `merge_group`, `supply-chain` and `triage` pass only if the queued PR's own check passed (CHB-224, CHB-240)."""
 
 import contextlib
 import io
@@ -104,8 +104,12 @@ class CheckProblemsTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
-    def call(self, runs=None, pr=None, total=None, error=None, head_ref=HEAD_REF, check="supply-chain", env=None):
-        runs = [check_run(1, suite=10)] if runs is None else runs
+    def setUp(self):
+        self.slept = []
+
+    def call(self, runs=None, pr=None, total=None, error=None, head_ref=HEAD_REF, check="supply-chain", env=None, later=()):
+        """Run main. `later` holds the check runs after each pause; the last one repeats. The clock moves only in a pause."""
+        reads = [[check_run(1, suite=10)] if runs is None else runs, *later]
         pr = pull() if pr is None else pr
         paths = []
 
@@ -116,6 +120,7 @@ class MainTest(unittest.TestCase):
             if path == "/repos/o/r/pulls/7":
                 return pr
             if path.startswith(f"/repos/o/r/commits/{HEAD}/check-runs?"):
+                runs = reads[min(len(self.slept), len(reads) - 1)]
                 page = int(re.search(r"[?&]page=(\d+)", path).group(1))
                 chunk = runs[(page - 1) * 100 : page * 100]
                 return {"total_count": len(runs) if total is None else total, "check_runs": chunk}
@@ -127,7 +132,7 @@ class MainTest(unittest.TestCase):
             mock.patch.object(check_queued_pr, "github_get", get),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            code = main(argv)
+            code = main(argv, sleep=self.slept.append, clock=lambda: sum(self.slept))
         return code, paths
 
     def test_passes_when_the_pr_heads_check_passed(self):
@@ -138,8 +143,34 @@ class MainTest(unittest.TestCase):
     def test_fails_when_the_pr_heads_check_failed(self):
         self.assertEqual(self.call(runs=[check_run(1, suite=10, conclusion="failure")])[0], 1)
 
-    def test_fails_when_the_pr_heads_check_is_in_progress(self):
+    def test_a_finished_run_that_is_not_green_fails_with_no_wait(self):
+        unfinished = check_run(2, suite=11, status="in_progress", conclusion=None)
+        for runs in ([check_run(1, suite=10, conclusion="failure")], [check_run(1, suite=10, conclusion="failure"), unfinished], []):
+            with self.subTest(runs=runs):
+                self.assertEqual(self.call(runs=runs)[0], 1)
+                self.assertEqual(self.slept, [])
+
+    def test_waits_for_an_unfinished_run_and_passes_when_it_succeeds(self):
+        # #199 on 2026-12-02: Dependabot edited the PR one second before the queue's run. The new run passed 15 s later.
+        green = check_run(1, suite=10)
+        unfinished = check_run(2, suite=11, status="in_progress", conclusion=None)
+
+        code, _ = self.call(runs=[green, unfinished], later=[[green, unfinished], [green, check_run(2, suite=11)]])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.slept), 2)
+
+    def test_waits_for_an_unfinished_run_and_fails_when_it_fails(self):
+        unfinished = check_run(1, suite=10, status="queued", conclusion=None)
+
+        code, _ = self.call(runs=[unfinished], later=[[check_run(1, suite=10, conclusion="failure")]])
+
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.slept), 1)
+
+    def test_fails_when_a_run_is_still_unfinished_at_the_time_limit(self):
         self.assertEqual(self.call(runs=[check_run(1, suite=10, status="in_progress", conclusion=None)])[0], 1)
+        self.assertEqual(sum(self.slept), check_queued_pr.WAIT_SECONDS)
 
     def test_reads_the_check_named_on_the_command_line(self):
         runs = [check_run(1, suite=10, name="triage", conclusion="failure")]
@@ -199,6 +230,13 @@ class WorkflowTest(unittest.TestCase):
                 self.assertEqual(len(runs), 1)
                 self.assertRegex(runs[0], rf"--check {re.escape(check)}\s*$")
                 self.assertIn("checks: read", (ROOT / ".github/workflows" / workflow).read_text())
+
+    def test_the_script_stops_waiting_a_minute_before_the_job_times_out(self):
+        for workflow in self.WORKFLOWS:
+            minutes = re.findall(r"^    timeout-minutes: (\d+)$", (ROOT / ".github/workflows" / workflow).read_text(), re.MULTILINE)
+            with self.subTest(workflow=workflow):
+                self.assertEqual(len(minutes), 1)
+                self.assertLessEqual(check_queued_pr.WAIT_SECONDS + 60, int(minutes[0]) * 60)
 
     def test_the_script_comes_from_the_tip_of_main_not_from_the_queue(self):
         for workflow in self.WORKFLOWS:
