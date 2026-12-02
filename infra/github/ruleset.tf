@@ -32,14 +32,26 @@ resource "github_repository_ruleset" "main" {
       allowed_merge_methods             = ["squash"]
     }
 
+    # CHB-222: PRs merge through a queue. Each queued PR is built on the latest main with the
+    # PRs ahead of it, and merges only if every required check passes on that merge commit.
+    merge_queue {
+      merge_method                      = "SQUASH"
+      grouping_strategy                 = "ALLGREEN"
+      max_entries_to_build              = 1 # build concurrency 1
+      min_entries_to_merge              = 1
+      max_entries_to_merge              = 5
+      min_entries_to_merge_wait_minutes = 5
+      check_response_timeout_minutes    = 60
+    }
+
     # No copilot_code_review rule (CHB-106, discarded): GitHub requests it only when the PR
     # author has a Copilot seat, and every PR here is opened by the agent App, so it never fired.
     # The human can still request a Copilot review by hand from the PR's Reviewers menu.
 
     required_status_checks {
-      # true: a PR merges only when its head contains the latest main, so its checks ran on what
-      # main will be (CHB-177). Costs one CI run per PR for every merge to main; ADR-2ba2.
-      strict_required_status_checks_policy = true
+      # false: the merge queue (above) tests every PR on top of the latest main before it merges,
+      # so a PR no longer needs to be up to date itself (CHB-222; ADR-2ba2, CHB-177).
+      strict_required_status_checks_policy = false
 
       dynamic "required_check" {
         for_each = local.required_checks
