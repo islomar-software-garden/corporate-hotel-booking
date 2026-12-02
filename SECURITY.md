@@ -25,7 +25,7 @@ The maintainer answers within 7 days. This project pays no bug bounty.
 
 ## Scope
 
-- The app in `backend/` and `frontend/`, and its deployment on Google Cloud.
+- The app in `backend/`, `backend-typescript/` and `frontend/`, and its deployment on Google Cloud.
 - The factory: `factory/`, `.github/workflows/`, `infra/` and the agent's GitHub App and Jira access.
 - A leaked secret in this repository or its history.
 

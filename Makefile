@@ -1,13 +1,14 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help setup check-npm dev down clean-dev clean-worktrees up check check-backend check-frontend check-deps check-workflows lint-backend lint-frontend test-backend test-frontend test-scripts test e2e format mutate review-agreement infra-plan infra-apply
+.PHONY: help setup check-npm dev down clean-dev clean-worktrees up check check-backend check-backend-typescript check-frontend check-deps check-workflows lint-backend lint-backend-typescript lint-frontend test-backend test-backend-typescript test-frontend test-scripts test e2e format mutate review-agreement infra-plan infra-apply
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
 
 setup: check-npm ## Install local dependencies and the repo git hooks
 	cd backend && uv sync --locked
+	cd backend-typescript && npm ci
 	cd frontend && npm ci
 	cd e2e && npm ci && npx playwright install chromium
 	ln -sf ../../scripts/git-hooks/pre-commit .git/hooks/pre-commit
@@ -38,9 +39,11 @@ clean-dev: ## Remove this checkout's containers and volumes, and loop-detector s
 clean-worktrees: ## Remove worktrees, local branches and sandbox volumes of merged or closed PRs (DRY_RUN=1: list only)
 	DRY_RUN=$(DRY_RUN) python3 -I factory/clean_worktrees.py
 
-check: check-backend check-frontend check-deps check-workflows ## Lint, typecheck and test everything (the pre-commit gate)
+check: check-backend check-backend-typescript check-frontend check-deps check-workflows ## Lint, typecheck and test everything (the pre-commit gate)
 
 check-backend: lint-backend test-backend
+
+check-backend-typescript: lint-backend-typescript test-backend-typescript
 
 check-frontend: lint-frontend test-frontend
 
@@ -64,17 +67,24 @@ check-workflows: ## Scan .github/workflows with zizmor (medium severity or above
 lint-backend: ## Lint and typecheck the backend (ruff and pyright)
 	cd backend && uv run --locked ruff format --check . && uv run --locked ruff check . && uv run --locked pyright
 
+lint-backend-typescript: ## Lint, typecheck and build the TypeScript backend (oxfmt, oxlint, tsc and rolldown)
+	cd backend-typescript && npm run -s format:check && npm run -s lint && npm run -s typecheck && npm run -s build
+
 lint-frontend: ## Lint and typecheck the frontend (prettier, oxlint and tsc)
 	cd frontend && npm run -s format:check && npm run -s lint && npm run -s typecheck
 
 format: ## Format all code
 	cd backend && uv run --locked ruff format . && uv run --locked ruff check --fix .
+	cd backend-typescript && npm run -s format
 	cd frontend && npm run -s format
 
-test: test-backend test-frontend test-scripts ## Run all the tests: backend, frontend, scripts and factory (no lint, types or repository checks)
+test: test-backend test-backend-typescript test-frontend test-scripts ## Run all the tests: both backends, frontend, scripts and factory (no lint, types or repository checks)
 
 test-backend: ## Run backend tests (no lint or types)
 	cd backend && uv run --locked pytest
+
+test-backend-typescript: ## Run the TypeScript backend's tests (no lint or types)
+	cd backend-typescript && npm test
 
 test-frontend: ## Run frontend tests (no lint or types)
 	cd frontend && npm test

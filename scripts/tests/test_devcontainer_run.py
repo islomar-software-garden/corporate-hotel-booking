@@ -39,23 +39,33 @@ class DockerArgsTest(unittest.TestCase):
         self.assertIn(f"type=bind,source={TOP},target={TOP},readonly", self.mounts(args))
         self.assertEqual(args[args.index("--workdir") + 1], TOP)
 
-    def test_only_backend_and_frontend_are_writable_so_the_container_cannot_change_code_the_host_runs(self):
+    def test_only_the_app_folders_are_writable_so_the_container_cannot_change_code_the_host_runs(self):
         mounts = self.mounts(self.args())
         self.assertIn(f"type=bind,source={COMMON},target={COMMON},readonly", mounts)
         writable = [m for m in mounts if m.startswith("type=bind") and not m.endswith(",readonly")]
         self.assertEqual(
             writable,
             [f"type=bind,source={TOP}/backend,target={TOP}/backend",
+             f"type=bind,source={TOP}/backend-typescript,target={TOP}/backend-typescript",
              f"type=bind,source={TOP}/frontend,target={TOP}/frontend"],
         )
 
     def test_node_modules_live_in_a_volume_of_this_checkout_not_in_the_host_folder(self):
         mounts = self.mounts(self.args())
-        volume = [m for m in mounts if m.endswith(f"target={TOP}/frontend/node_modules")]
-        self.assertEqual(len(volume), 1)
-        self.assertTrue(volume[0].startswith("type=volume,source=chb-sandbox-nm-"))
-        other = run.docker_args("/elsewhere", COMMON, "img", ["true"], tty=False)
-        self.assertNotIn(volume[0].split(",")[1], " ".join(other))
+        other = " ".join(run.docker_args("/elsewhere", COMMON, "img", ["true"], tty=False))
+        sources = set()
+        for folder in ("frontend", "backend-typescript"):
+            with self.subTest(folder=folder):
+                volume = [m for m in mounts if m.endswith(f"target={TOP}/{folder}/node_modules")]
+                self.assertEqual(len(volume), 1)
+                self.assertTrue(volume[0].startswith("type=volume,source=chb-sandbox-nm-"))
+                self.assertNotIn(volume[0].split(",")[1], other)
+                sources.add(volume[0].split(",")[1])
+        self.assertEqual(len(sources), 2)  # two lock files never share one node_modules
+
+    def test_the_frontend_volume_keeps_its_name_so_existing_volumes_are_reused(self):
+        self.assertRegex(run.node_modules_volume(TOP), r"^chb-sandbox-nm-[0-9a-f]{12}$")
+        self.assertRegex(run.node_modules_volume(TOP, "backend-typescript"), r"^chb-sandbox-nm-ts-[0-9a-f]{12}$")
 
     def test_no_host_environment_or_secret_reaches_the_container(self):
         args = self.args()
@@ -94,8 +104,10 @@ class PrepareTest(unittest.TestCase):
     def test_the_node_modules_mount_point_is_made_by_the_user_so_docker_does_not_make_it_as_root(self):
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / "frontend").mkdir()
+            (Path(folder) / "backend-typescript").mkdir()
             run.prepare(folder)
             self.assertTrue((Path(folder) / "frontend" / "node_modules").is_dir())
+            self.assertTrue((Path(folder) / "backend-typescript" / "node_modules").is_dir())
             run.prepare(folder)  # an existing folder is kept
 
 
@@ -103,7 +115,8 @@ class StrayGitTest(unittest.TestCase):
     def test_a_git_folder_or_file_the_container_made_in_a_writable_folder_is_found(self):
         with tempfile.TemporaryDirectory() as folder:
             top = Path(folder)
-            for d in ("backend/app", "frontend/src", "frontend/node_modules/pkg/.git", "infra"):
+            for d in ("backend/app", "frontend/src", "frontend/node_modules/pkg/.git",
+                      "backend-typescript/src/.git", "backend-typescript/node_modules/pkg/.git", "infra"):
                 (top / d).mkdir(parents=True)
             (top / "backend" / ".git").mkdir()
             (top / "frontend" / "src" / ".git").write_text("gitdir: /tmp/evil\n")
@@ -111,7 +124,8 @@ class StrayGitTest(unittest.TestCase):
             found = run.stray_git_entries(folder)
             self.assertEqual(
                 sorted(found),
-                [str(top / "backend" / ".git"), str(top / "frontend" / "src" / ".git")],
+                [str(top / "backend-typescript" / "src" / ".git"), str(top / "backend" / ".git"),
+                 str(top / "frontend" / "src" / ".git")],
             )
 
     def test_a_bare_repository_layout_is_found_too(self):

@@ -21,10 +21,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
-# Dependency checks run inside the required jobs (backend, frontend, e2e), so auto-merge
-# waits for them. See docs/decisions/ADR-ebe6-unattended-dependency-updates.md.
+# Dependency checks run inside the required jobs (backend, frontend, e2e) and backend-typescript,
+# which `e2e` depends on, so auto-merge waits for them. See docs/decisions/ADR-ebe6-unattended-dependency-updates.md.
 jobs:
-  # CHB-117: a docs-only PR skips backend, frontend and e2e. They are required checks, so the
+  # CHB-117: a docs-only PR skips the test jobs. backend, frontend and e2e are required checks, so the
   # skip is a job-level `if:`, never a workflow `paths-ignore`: a workflow skipped by path
   # filtering leaves its required checks Pending, while a job skipped by `if:` reports success.
   # The allowlist is factory/review/docs_list.py (shared with the reviewer), run as it is on the
@@ -125,6 +125,54 @@ jobs:
       - run: uv run --locked pyright
       - run: uv run --locked pytest
 
+  # CHB-226: not a required check. The required `e2e` job fails when this one did not succeed.
+  backend-typescript:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    # Dependabot alerts read: the release-age check exempts a fresh fix for an open alert (CHB-95).
+    permissions:
+      contents: read
+      vulnerability-alerts: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend-typescript
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the dependency checks diff the lockfile against the base branch
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: backend-typescript/package-lock.json
+      - name: npm honours min-release-age
+        run: make -C .. check-npm
+      # Before npm ci: install scripts are untrusted and must not run before the step that holds the token (CHB-95).
+      - name: Release age (new lockfile entries against min-release-age)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          # Only Dependabot PRs get the token: another branch could change the script to read every alert.
+          GH_TOKEN: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && github.token || '' }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: python3 -I ../scripts/check_release_age.py --base "origin/$BASE_REF" package-lock.json
+      - run: npm ci
+      - run: npm audit signatures
+      - name: Provenance and trusted publisher downgrades
+        if: github.event_name == 'pull_request'
+        uses: danielroe/provenance-action@fcc45fd5a5b818c477432b32c838dcd0c79cd2dd # v0.2.0
+        with:
+          lockfile: backend-typescript/package-lock.json
+          base-ref: origin/${{ github.base_ref }}
+      - run: npm run -s format:check
+      - run: npm run -s lint
+      - run: npm run -s typecheck
+      - run: npm run -s build
+      - run: npm test
+
   frontend:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
@@ -178,7 +226,7 @@ jobs:
       vulnerability-alerts: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [changes, backend, frontend]
+    needs: [changes, backend, backend-typescript, frontend]
     if: >-
       ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' &&
       needs.backend.result == 'success' && needs.frontend.result == 'success' }}
@@ -188,6 +236,13 @@ jobs:
       # scripts/check_playwright_image.py fails `make check` and this job on a mismatch.
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     steps:
+      - name: backend-typescript succeeded
+        # A job skipped by `if:` reports success, so this is a step that fails, not a condition of the job.
+        env:
+          RESULT: ${{ needs.backend-typescript.result }}
+        run: |
+          echo "backend-typescript: $RESULT"
+          [ "$RESULT" = success ]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

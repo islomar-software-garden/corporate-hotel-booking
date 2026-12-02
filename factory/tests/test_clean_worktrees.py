@@ -18,8 +18,12 @@ MAIN = "/w/main"
 MUTATING = ("worktree remove", "branch -D", "volume rm")
 
 
-def volume(path: str) -> str:
-    return f"chb-sandbox-nm-{hashlib.sha256(path.encode()).hexdigest()[:12]}"
+def volume(path: str, prefix: str = "chb-sandbox-nm-") -> str:
+    return f"{prefix}{hashlib.sha256(path.encode()).hexdigest()[:12]}"
+
+
+def ts_volume(path: str) -> str:
+    return volume(path, "chb-sandbox-nm-ts-")
 
 
 class FakeHost:
@@ -243,8 +247,18 @@ class VolumeTest(unittest.TestCase):
         host.add("/w/chb-CHB-3", "CHB-3-x", state="OPEN")
         host.folders.add("/w/another-clone")
         host.volumes += [volume(MAIN), volume("/w/chb-CHB-3"), volume("/w/another-clone")]
+        host.volumes += [ts_volume(MAIN), ts_volume("/w/chb-CHB-3"), ts_volume("/w/another-clone")]
 
         self.assertEqual(host.plan().volumes, [])
+
+    def test_the_backend_typescript_volume_of_a_gone_checkout_is_removed_too(self) -> None:
+        host = FakeHost()
+        host.volumes += [volume("/w/deleted-long-ago"), ts_volume("/w/deleted-long-ago")]
+
+        host.apply(dry_run=False)
+
+        removed = {f"docker volume rm {name}" for name in host.volumes}
+        self.assertEqual(set(host.mutations()), removed)
 
     def test_a_volume_in_use_by_a_container_is_kept(self) -> None:
         host = FakeHost()
@@ -301,7 +315,7 @@ class VolumeTest(unittest.TestCase):
         self.assertEqual(host.plan().volumes, [])
 
     def test_the_volume_name_is_the_one_the_sandbox_launcher_uses(self) -> None:
-        self.assertEqual(clean.node_modules_volume("/w/main"), volume("/w/main"))
+        self.assertEqual(clean.node_modules_volumes("/w/main"), [volume("/w/main"), ts_volume("/w/main")])
 
     def test_a_failed_docker_read_skips_the_volumes(self) -> None:
         host = FakeHost()

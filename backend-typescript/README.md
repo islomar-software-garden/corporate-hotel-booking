@@ -1,0 +1,51 @@
+<!-- START doctoc generated TOC please keep comment here to allow auto update -->
+<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
+**Table of Contents** *generated with [DocToc](https://github.com/thlorenz/doctoc)*
+
+- [TypeScript backend](#typescript-backend)
+  - [Commands](#commands)
+  - [Settings](#settings)
+  - [Dependencies](#dependencies)
+  - [Differences from the Python backend](#differences-from-the-python-backend)
+
+<!-- END doctoc generated TOC please keep comment here to allow auto update -->
+
+# TypeScript backend
+
+Fastify, Zod and OpenTelemetry. It answers like the Python backend in `backend/`. The decisions are in
+[ADR-8a8a](../docs/decisions/ADR-8a8a-two-backends-typescript-leads.md). It is not deployed yet.
+
+## Commands
+
+Run them from the repository root, in the sandbox container:
+
+```sh
+.devcontainer/run make lint-backend-typescript
+.devcontainer/run make test-backend-typescript
+.devcontainer/run bash -c 'cd backend-typescript && npx vitest run tests/health.test.ts'
+```
+
+## Settings
+
+| Variable                       | Default | Meaning                                                      |
+| ------------------------------ | ------- | ------------------------------------------------------------ |
+| `PORT`                         | 8080    | Port the server listens on                                   |
+| `APP_VERSION`                  | `dev`   | Version in `/api/health` and in the traces                   |
+| `MAX_REQUEST_BODY_BYTES`       | 65536   | A larger body gets 413                                       |
+| `RATE_LIMIT_WRITES_PER_MINUTE` | 60      | More writes per client IP get 429 with `Retry-After`         |
+| `TRUSTED_PROXY_HOPS`           | 1       | Proxies in front of the app that append to `X-Forwarded-For` |
+| `GOOGLE_CLOUD_PROJECT`         | none    | Links log lines to Cloud Trace                               |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`  | none    | Where traces go. Without it, telemetry is off                |
+
+## Dependencies
+
+- The OpenTelemetry SDK is pinned to 0.300.x, and `@fastify/otel` to 1.0.1, the last release that uses the same 0.300.x packages.
+  `.github/dependabot.yml` holds both back. Move them together in one PR.
+- `protobufjs` comes with the SDK. Its install script is denied in `package.json` (`allowScripts`).
+
+## Differences from the Python backend
+
+- A known path with the wrong method answers 404. Python answers 405.
+- No metrics, no Google authentication for the trace export, and no flush before the response ends.
+  Cloud Run needs the last two (`backend/src/chb/telemetry.py`), so they come before the first deploy.
+- No API documentation page and no static files yet.
