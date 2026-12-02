@@ -36,11 +36,8 @@ A push by the agent App leaves the human free to approve ([ADR-d7b7](../decision
 
 ## What the repository does
 
-- `.github/workflows/pr-updates.yml` runs on every push to `main` as the agent App.
-  It rebases an agent PR that is behind `main` and mergeable, approved or not.
-  From CHB-177 until the CHB-222 apply, `strict_required_status_checks_policy` is true, so an approved PR behind `main` cannot merge. The rebase dismisses the approval and the human approves the new head.
-  It asks Dependabot to rebase its own PRs that are behind `main` with a `@dependabot rebase` comment.
-  Dependabot refuses that comment from the App ("only users with push access"); the human comments it until the merge queue (CHB-222).
+- A PR behind `main` needs no update. The merge queue tests it on the latest `main` ([ADR-2ba2](../decisions/ADR-2ba2-prs-must-be-up-to-date-with-main.md)).
+- `.github/workflows/pr-updates.yml` runs on every push to `main` as the agent App and looks for conflicts.
   The decision logic is `factory/pr_updates.py`.
 - A conflicting agent PR gets the label `needs-rebase`.
   The SessionStart sweep (`factory/hooks/validating_sweep.py`) lists these PRs as "resolve first".

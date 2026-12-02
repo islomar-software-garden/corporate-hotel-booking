@@ -11,14 +11,14 @@
 
 # ADR-2ba2: A PR merges only when it contains the latest main
 
-> Amended 2026-12-01 (CHB-222): `main` merges through a merge queue once the ruleset is applied. Then a PR no longer needs to be up to date with `main`;
+> Amended 2026-12-01 (CHB-222): `main` merges through a merge queue, live since 2026-12-02. A PR no longer needs to be up to date with `main`;
 > the queue builds it on the latest `main` and merges only if the required checks pass there. `strict_required_status_checks_policy` is `false`.
-> The rebase logic (`factory/pr_updates.py`, `pr-updates.yml`) retires in a follow-up (CHB-222, step C5). The text below is the decision as made on 2026-11-13.
+> The rebase logic is gone (CHB-222, step C5): `factory/pr_updates.py` only labels agent PRs that conflict with `main`. The text below is the decision as made on 2026-11-13.
 
 - Status: accepted
 - Date: 2026-11-13
 - Amended 2026-12-01 (CHB-237): the "Unverified" consequence is settled. Dependabot refuses `@dependabot rebase` from the agent App
-  ("only users with push access", 6 times on #176 from 2026-11-25). A Dependabot PR behind `main` waits for the human's comment until CHB-222's merge queue.
+  ("only users with push access", 6 times on #176 from 2026-11-25). A Dependabot PR behind `main` waited for the human's comment until CHB-222's merge queue.
 
 ## Context
 

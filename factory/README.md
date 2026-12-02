@@ -8,7 +8,7 @@
     - [Rotating the token](#rotating-the-token)
   - [Acting as the agent](#acting-as-the-agent)
     - [Auto-merge on agent PRs](#auto-merge-on-agent-prs)
-    - [Keeping agent PRs up to date](#keeping-agent-prs-up-to-date)
+    - [Labelling agent PRs that conflict with main](#labelling-agent-prs-that-conflict-with-main)
     - [Cleaning up after finished PRs](#cleaning-up-after-finished-prs)
   - [Subagent models](#subagent-models)
   - [Acting in Jira as the agent](#acting-in-jira-as-the-agent)
@@ -171,23 +171,22 @@ as-agent warns on stderr when a `-F`, `--file` or `--body-file` path lies in a C
 Parallel agents that share one scratch folder overwrite each other's files (CHB-138). The warning never blocks the command.
 `factory/bin/jira` does not check its `--body-file` paths.
 
-### Keeping agent PRs up to date
+### Labelling agent PRs that conflict with main
 
 `.github/workflows/pr-updates.yml` runs on every push to `main` and on manual dispatch, as the agent App (CHB-172).
-Why: a human "Update branch" click makes the human the last pusher, and the ruleset's `require_last_push_approval` then ignores the human's approval.
-`docs/knowledge/conflicting-agent-prs-need-the-agent-not-the-owner.md` has the two cases that led to it.
+Why: a conflicting PR runs no `pull_request` workflow, and the merge queue cannot take it.
+See `docs/knowledge/conflicting-agent-prs-need-the-agent-not-the-owner.md`.
 
-`factory/pr_updates.py` reads the open PRs and acts only on PRs opened by the App (a `Bot` author named `chb-factory-agent`) or by Dependabot, into `main`, from this repository.
-Every merge to `main` makes each other open PR rebase and run its checks again (ADR-2ba2):
+`factory/pr_updates.py` acts only on open PRs opened by the App (a `Bot` author named `chb-factory-agent`), into `main`, from this repository:
 
 | PR state | Action |
 | --- | --- |
-| Behind `main`, mergeable | `updatePullRequestBranch` with `updateMethod: REBASE` and `expectedHeadOid` set to the head it read. A push in between makes GitHub refuse; the run logs "head moved" and goes on. |
-| Behind `main`, mergeable, approved | The same rebase. Until CHB-222 is applied, the `main` ruleset requires an up-to-date branch (`strict_required_status_checks_policy = true`, CHB-177), so an approved PR behind `main` cannot merge. The rebase dismisses the approval: the human approves the new head, and auto-merge then goes on. After the apply the merge queue replaces that policy and this rebase retires (CHB-222, C5). |
-| Conflicting | Adds the label `needs-rebase`. No update. |
+| Conflicting | Adds the label `needs-rebase`. |
 | Labelled `needs-rebase`, mergeable again | Removes the label. |
-| Dependabot PR, behind `main`, mergeable | Comments `@dependabot rebase`, unless the agent commented it after the head commit. Dependabot refuses the comment from the App ("only users with push access"), so the human comments it until the merge queue (CHB-222). The `dependabot-branches` ruleset lets only Dependabot push to its branches, so the agent never rebases one itself. A conflicting Dependabot PR rebases on its own. |
 | Mergeable `UNKNOWN` | Read again up to 3 times, 5 s apart; then left alone until the next push. |
+
+It rebases nothing. A PR behind `main` stays as it is, and the merge queue tests it on the latest `main` (ADR-2ba2).
+A conflicting Dependabot PR rebases on its own.
 
 The SessionStart sweep lists open agent PRs labelled `needs-rebase` as "resolve first".
 The agent rebases them locally, pushes through `factory/bin/as-agent` and removes the label.
@@ -195,7 +194,7 @@ Tests: `factory/tests/test_pr_updates.py`, `factory/tests/test_validating_sweep.
 
 The App key reaches the job only through the `agent-pr-updates` environment, which admits only `main` (ADR-d7b7, `infra/github/environments.tf`).
 Secrets there: `AGENT_APP_CLIENT_ID` and `AGENT_APP_PRIVATE_KEY`. Until both exist the job prints a notice and does nothing.
-The token asks for `contents`, `pull-requests` and `workflows` write. `workflows` is needed to rebase a PR that edits a workflow file.
+The token asks for `pull-requests` write only.
 The label `needs-rebase` is a Terraform resource in `infra/github/labels.tf`.
 
 ### Cleaning up after finished PRs
@@ -840,7 +839,7 @@ Limits:
 
 - Only the latest review comment counts. A docs-only push gets no review comment and keeps the earlier review's result.
 - A code push with no review comment after it (the reviewer failed, hit a usage limit or has no secrets) keeps `triage` red. Re-run the `Review trigger` run of the head commit, or the human decides.
-- Each rebase by `PR updates` changes the head without a content change. The reviewed commit is no longer an ancestor, so the reviewer reviews again and `triage` stays red until that review is triaged.
+- A rebase changes the head without a content change. The reviewed commit is no longer an ancestor, so the reviewer reviews again and `triage` stays red until that review is triaged.
 - The re-run path rests on the workflow token being able to re-run `pull_request` runs, as `supply-chain` does (CHB-184). It is untested until a PR with findings gets its triage.
   If the check stays red after the triage comment, the human re-runs it: Actions, Triage, the run for the PR head, "Re-run jobs". The agent App cannot re-run workflows.
 - A PR with no review comment at all passes. The `review` check is not required yet (shadow mode), so a merge can land before the first review.

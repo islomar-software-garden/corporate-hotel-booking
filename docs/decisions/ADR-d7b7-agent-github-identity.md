@@ -44,6 +44,7 @@ Events created with the default `GITHUB_TOKEN` start no new workflow runs, so bo
   A new secret goes in an environment limited to `main`, never at repository level.
 - Amended 2026-11-13 (CHB-181, change made by CHB-172): the agent App key is also a secret of the `agent-pr-updates` environment, which admits only `main`.
   `.github/workflows/pr-updates.yml` reads it there. `infra/github/environments.tf` creates the environment.
+- Amended 2026-12-02 (CHB-222): `pr-updates.yml` pushes nothing any more. Its token asks for `pull-requests` write only, to label agent PRs that conflict with `main`.
 
 ## Alternatives rejected
 

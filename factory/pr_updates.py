@@ -1,33 +1,20 @@
 #!/usr/bin/env python3
-"""Keep agent and Dependabot pull requests up to date with main without the human (CHB-172, CHB-177). Standard library only.
+"""Label the agent's pull requests that conflict with main (CHB-172, CHB-222). Standard library only.
 
-Why: when one agent PR merges, the others fall behind main. The human's "Update branch" click makes
-the human the last pusher, and the `main` ruleset requires approval of the last push by someone
-else, so the human's own approval stops counting (PR #102, 2026-11-10). A push by the agent App
-leaves the human free to approve.
-
-The `main` ruleset requires a branch to contain the latest main before it merges
-(`strict_required_status_checks_policy = true`, CHB-177), so a PR behind main cannot merge.
+Why: GitHub runs no `pull_request` workflow on a conflicting PR, so its checks page proves nothing,
+and the merge queue cannot take it. The label `needs-rebase` makes the agent resolve it in a session.
 
 What: for each open PR opened by the agent App, into main, from this repository:
-- behind main, mergeable: rebase it with the GraphQL mutation `updatePullRequestBranch`
-  (`expectedHeadOid` = the head this run read, so a push in between makes GitHub refuse).
-  An approved PR is rebased too: the rebase dismisses the approval (`dismiss_stale_reviews_on_push`)
-  and the human approves the new head. Leaving it would stop it from ever merging;
-- conflicting: add the label `needs-rebase` (GitHub runs no `pull_request` workflow on a
-  conflicting PR, so its checks page proves nothing). The agent resolves it in a session;
+- conflicting: add the label `needs-rebase`;
 - labelled `needs-rebase` but mergeable again: remove the label.
-For each open PR opened by Dependabot, into main, from this repository:
-- behind main, mergeable: comment `@dependabot rebase`, unless the agent already did so after the
-  head commit. The agent never pushes to a Dependabot branch (the `dependabot-branches` ruleset
-  stops it); Dependabot does the rebase. A conflicting Dependabot PR rebases itself, so it is left.
-Any other PR is never touched.
+Any other PR is never touched. Dependabot rebases its own PR when it conflicts.
+No PR is rebased for being behind main: the merge queue tests it on the latest main (ADR-2ba2).
 
 The workflow (.github/workflows/pr-updates.yml) runs this on every push to main with a token of the
 agent App from the `agent-pr-updates` environment (main only, ADR-d7b7). `gh` reads GH_TOKEN.
 
 Usage: pr_updates.py --repo OWNER/NAME
-Exit code: 0 (also when a head moved or nothing needed doing), 1 when a GitHub call failed, 2 on bad input.
+Exit code: 0 (also when nothing needed doing), 1 when a GitHub call failed, 2 on bad input.
 """
 
 from __future__ import annotations
@@ -40,11 +27,9 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 AGENT_LOGIN = "chb-factory-agent"  # the GitHub App; GraphQL gives its login without "[bot]"
-DEPENDABOT_LOGIN = "dependabot"
-REBASE_COMMENT = "@dependabot rebase"
 LABEL = "needs-rebase"
 BASE_BRANCH = "main"
 READS = 3  # reads while some PR has mergeable UNKNOWN (GitHub computes it lazily)
@@ -56,25 +41,17 @@ query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 100) {
       nodes {
-        id number headRefOid baseRefName isCrossRepository mergeable reviewDecision
+        number baseRefName isCrossRepository mergeable
         author { login __typename }
         labels(first: 50) { nodes { name } }
-        comments(last: 10) { nodes { body createdAt author { login } } }
-        commits(last: 1) { nodes { commit { committedDate } } }
       }
     }
   }
 }
 """
-UPDATE = """
-mutation($id: ID!, $oid: GitObjectID!) {
-  updatePullRequestBranch(input: {pullRequestId: $id, expectedHeadOid: $oid, updateMethod: REBASE}) {
-    pullRequest { number }
-  }
-}
-"""
 
 Gh = Callable[[list[str]], Any]
+Action = Literal["label", "unlabel"]
 
 
 class GhError(Exception):
@@ -84,68 +61,33 @@ class GhError(Exception):
 @dataclass(frozen=True)
 class Pr:
     number: int
-    node_id: str
-    head_oid: str
     author: str | None  # the login, only when the author is a GitHub App (Bot); None otherwise
     base: str
     cross_repository: bool
     mergeable: str  # MERGEABLE, CONFLICTING or UNKNOWN
-    review_decision: str | None
-    behind_by: int
     labels: frozenset[str]
-    rebase_requested: bool = False  # the agent commented REBASE_COMMENT after the head commit
 
 
-def decide(pr: Pr) -> tuple[str, ...]:
-    """The actions for one PR: "update", "label", "unlabel", "comment". Empty means leave it alone."""
-    if pr.base != BASE_BRANCH or pr.cross_repository:
-        return ()
-    if pr.author == DEPENDABOT_LOGIN:
-        # Dependabot alone writes to its branches; ask it to rebase. It rebases a conflict by itself.
-        if pr.mergeable == "MERGEABLE" and pr.behind_by > 0 and not pr.rebase_requested:
-            return ("comment",)
-        return ()
-    if pr.author != AGENT_LOGIN:
-        return ()
-    if pr.mergeable == "CONFLICTING":
-        return () if LABEL in pr.labels else ("label",)
-    if pr.mergeable != "MERGEABLE":
-        return ()
-    actions = ("unlabel",) if LABEL in pr.labels else ()
-    if pr.behind_by > 0:
-        actions += ("update",)
-    return actions
+def decide(pr: Pr) -> Action | None:
+    """The action for one PR: "label" or "unlabel". None means leave it alone."""
+    if pr.author != AGENT_LOGIN or pr.base != BASE_BRANCH or pr.cross_repository:
+        return None
+    if pr.mergeable == "CONFLICTING" and LABEL not in pr.labels:
+        return "label"
+    if pr.mergeable == "MERGEABLE" and LABEL in pr.labels:
+        return "unlabel"
+    return None
 
 
-def _rebase_requested(node: dict[str, Any]) -> bool:
-    """True when the agent commented REBASE_COMMENT after the head commit (ISO timestamps compare as text)."""
-    try:
-        committed = str(node["commits"]["nodes"][-1]["commit"]["committedDate"])
-    except (KeyError, IndexError, TypeError):
-        return False
-    for comment in (node.get("comments") or {}).get("nodes") or []:
-        author = (comment.get("author") or {}).get("login")
-        if author == AGENT_LOGIN and str(comment.get("body", "")).strip() == REBASE_COMMENT:
-            if str(comment.get("createdAt", "")) >= committed:
-                return True
-    return False
-
-
-def to_pr(node: dict[str, Any], behind_by: int) -> Pr:
+def to_pr(node: dict[str, Any]) -> Pr:
     author = node.get("author") or {}
-    login = author.get("login") if author.get("__typename") == "Bot" else None
     return Pr(
         number=int(node["number"]),
-        node_id=str(node["id"]),
-        head_oid=str(node["headRefOid"]),
-        author=login,
+        author=author.get("login") if author.get("__typename") == "Bot" else None,
         base=str(node.get("baseRefName")),
         cross_repository=bool(node.get("isCrossRepository")),
         mergeable=str(node.get("mergeable")),
-        review_decision=node.get("reviewDecision"),
-        behind_by=behind_by,
         labels=frozenset(label["name"] for label in (node.get("labels") or {}).get("nodes") or []),
-        rebase_requested=_rebase_requested(node),
     )
 
 
@@ -153,7 +95,7 @@ def _mine(node: dict[str, Any]) -> bool:
     author = node.get("author") or {}
     return (
         author.get("__typename") == "Bot"
-        and author.get("login") in (AGENT_LOGIN, DEPENDABOT_LOGIN)
+        and author.get("login") == AGENT_LOGIN
         and node.get("baseRefName") == BASE_BRANCH
         and not node.get("isCrossRepository")
     )
@@ -175,24 +117,13 @@ def read_nodes(repo: str, gh: Gh, sleep: Callable[[float], None] = time.sleep) -
     return nodes
 
 
-def apply(repo: str, pr: Pr, action: str, gh: Gh) -> str:
+def apply(repo: str, pr: Pr, action: Action, gh: Gh) -> str:
     """Do one action. Returns a line for the log."""
-    if action == "update":
-        gh(["api", "graphql", "-f", f"query={UPDATE}", "-f", f"id={pr.node_id}", "-f", f"oid={pr.head_oid}"])
-        return f"#{pr.number}: rebased on {BASE_BRANCH} (was {pr.behind_by} commits behind, head {pr.head_oid[:7]})"
-    if action == "comment":
-        gh(["api", "-X", "POST", f"repos/{repo}/issues/{pr.number}/comments", "-f", f"body={REBASE_COMMENT}"])
-        return f"#{pr.number}: {pr.behind_by} commits behind {BASE_BRANCH}, asked Dependabot to rebase"
     if action == "label":
         gh(["api", "-X", "POST", f"repos/{repo}/issues/{pr.number}/labels", "-f", f"labels[]={LABEL}"])
         return f"#{pr.number}: conflicts with {BASE_BRANCH}, labelled {LABEL}"
     gh(["api", "-X", "DELETE", f"repos/{repo}/issues/{pr.number}/labels/{LABEL}"])
     return f"#{pr.number}: no conflict any more, removed {LABEL}"
-
-
-def _head_moved(error: GhError) -> bool:
-    text = str(error).lower()
-    return "expected" in text and "head" in text
 
 
 def run(repo: str, gh: Gh, sleep: Callable[[float], None] = time.sleep) -> int:
@@ -205,21 +136,11 @@ def run(repo: str, gh: Gh, sleep: Callable[[float], None] = time.sleep) -> int:
     for node in nodes:
         if not _mine(node):
             continue
-        behind = 0
         try:
-            if node.get("mergeable") == "MERGEABLE":
-                answer = gh(["api", f"repos/{repo}/compare/{BASE_BRANCH}...{node['headRefOid']}"])
-                behind = int(answer["behind_by"])
-            pr = to_pr(node, behind)
-            actions = decide(pr)
-            if not actions:
-                print(f"#{pr.number}: left alone ({pr.mergeable}, {pr.review_decision or 'not approved'}, {behind} behind)")
-            for action in actions:
-                print(apply(repo, pr, action, gh))
+            pr = to_pr(node)
+            action = decide(pr)
+            print(apply(repo, pr, action, gh) if action else f"#{pr.number}: left alone ({pr.mergeable})")
         except GhError as error:
-            if _head_moved(error):
-                print(f"#{node['number']}: head moved since it was read, skipped")
-                continue
             print(f"::error::#{node['number']}: {error}")
             failed = True
         except (KeyError, TypeError, ValueError):
