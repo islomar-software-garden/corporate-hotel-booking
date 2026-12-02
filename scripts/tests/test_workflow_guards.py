@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
-GUARDED = ("pr-updates.yml", "dependabot-auto-merge.yml", "dependabot-approved-merge.yml")
+GUARDED = ("pr-updates.yml", "dependabot-auto-merge.yml", "dependabot-approved-merge.yml", "stuck-prs.yml")
 # Workflows that name the human in an `OWNER:` or `HUMAN:` line (CHB-213 added the approved-merge workflow).
 HUMAN_WORKFLOWS = ("supply-chain.yml", "dependabot-approved-merge.yml")
 GUARD = "github.repository_id == '1447565814'"

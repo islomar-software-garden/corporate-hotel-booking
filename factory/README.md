@@ -9,6 +9,7 @@
   - [Acting as the agent](#acting-as-the-agent)
     - [Auto-merge on agent PRs](#auto-merge-on-agent-prs)
     - [Labelling agent PRs that conflict with main](#labelling-agent-prs-that-conflict-with-main)
+    - [Reporting auto-merge PRs that are stuck](#reporting-auto-merge-prs-that-are-stuck)
     - [Cleaning up after finished PRs](#cleaning-up-after-finished-prs)
   - [Subagent models](#subagent-models)
   - [Acting in Jira as the agent](#acting-in-jira-as-the-agent)
@@ -196,6 +197,26 @@ The App key reaches the job only through the `agent-pr-updates` environment, whi
 Secrets there: `AGENT_APP_CLIENT_ID` and `AGENT_APP_PRIVATE_KEY`. Until both exist the job prints a notice and does nothing.
 The token asks for `pull-requests` write only.
 The label `needs-rebase` is a Terraform resource in `infra/github/labels.tf`.
+
+### Reporting auto-merge PRs that are stuck
+
+A PR labelled `dependencies:auto-merge` should merge with nobody acting. `.github/workflows/stuck-prs.yml` looks once a day for one that is still open after 24 hours (CHB-205).
+`factory/stuck_prs.py` comments on the PR why it waits and mentions the human. It comments again only when the reason changes.
+
+| Reason | Meaning |
+| --- | --- |
+| `failing check: <name>` | A check or commit status of the head failed. |
+| `review required`, `changes requested` | The PR has no valid approval. |
+| `unresolved review threads` | The `main` ruleset refuses to merge until they are resolved (CHB-217). |
+| `conflict` | The PR conflicts with `main`. |
+| `removed from the merge queue (<reason>), auto-merge is off` | GitHub removed the PR and switched auto-merge off. Put it back: `factory/bin/as-agent gh pr merge <n> --auto`. |
+| `auto-merge is off` | Auto-merge was never on, or a person switched it off. |
+| `no known reason` | None of these. Also a PR that sits in the queue. |
+
+The job uses the job token only and can write only to pull requests. GitHub Issues are off, so the report is a comment, not an issue.
+The SessionStart sweep reads the same list live and shows it as "resolve first".
+List it by hand, with no comment: `python3 -I factory/stuck_prs.py --repo islomar-software-garden/corporate-hotel-booking-software-factory --dry-run`.
+Tests: `factory/tests/test_stuck_prs.py`, `factory/tests/test_validating_sweep.py`.
 
 ### Cleaning up after finished PRs
 
@@ -691,12 +712,13 @@ The hook adds this to the agent's context before the first prompt:
   `check`: the line has no absolute date, so it names an event.
   `no section`: the ticket has no such section.
 - Open agent PRs labelled `needs-rebase`, as "resolve first" (CHB-172).
+- Auto-merge PRs still open after 24 hours, with the reason, as "resolve first" (CHB-205). A failed read prints `Stuck PR list failed: <reason>`.
 - The line of `make review-agreement`, and up to 5 merged PRs whose last review comment has no human reaction, newest first, with links.
 - One line naming `make clean-worktrees` when a finished PR left a worktree or a sandbox volume behind (CHB-215). A failed read prints `Cleanup check failed: <reason>`.
 
 It reads only: one Jira search as the agent account (credentials from 1Password, as `factory/bin/jira`) and two GitHub GraphQL queries with the human's `gh` login.
 The cleanup check adds reads only: `git worktree list`, `git status --short`, one `gh pr list` per worktree, `docker volume ls` and `docker ps`.
-The review agreement query reads up to 3 pages of 100 PRs. The `needs-rebase` query reads one page.
+The review agreement query reads up to 3 pages of 100 PRs. The `needs-rebase` and stuck PR queries read one page each.
 Each call has a 6 s timeout, the three parts run in parallel, and the hook stops waiting after 9 s. Claude Code kills it at 15 s.
 It fails open: a part that fails prints one line, `Validating sweep failed: <reason>`, `Review agreement failed: <reason>` or `Needs-rebase list failed: <reason>`, and the session starts.
 A reason is the message of a known error, which holds no secret, or only the type name of an unexpected one.
