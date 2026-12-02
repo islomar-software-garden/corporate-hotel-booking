@@ -27,7 +27,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 AGENT_LOGIN = "chb-factory-agent"  # the GitHub App; GraphQL gives its login without "[bot]"
 LABEL = "needs-rebase"
@@ -51,6 +51,7 @@ query($owner: String!, $name: String!) {
 """
 
 Gh = Callable[[list[str]], Any]
+Action = Literal["label", "unlabel"]
 
 
 class GhError(Exception):
@@ -67,7 +68,7 @@ class Pr:
     labels: frozenset[str]
 
 
-def decide(pr: Pr) -> str | None:
+def decide(pr: Pr) -> Action | None:
     """The action for one PR: "label" or "unlabel". None means leave it alone."""
     if pr.author != AGENT_LOGIN or pr.base != BASE_BRANCH or pr.cross_repository:
         return None
@@ -116,7 +117,7 @@ def read_nodes(repo: str, gh: Gh, sleep: Callable[[float], None] = time.sleep) -
     return nodes
 
 
-def apply(repo: str, pr: Pr, action: str, gh: Gh) -> str:
+def apply(repo: str, pr: Pr, action: Action, gh: Gh) -> str:
     """Do one action. Returns a line for the log."""
     if action == "label":
         gh(["api", "-X", "POST", f"repos/{repo}/issues/{pr.number}/labels", "-f", f"labels[]={LABEL}"])
