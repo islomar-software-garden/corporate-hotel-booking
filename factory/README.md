@@ -252,7 +252,7 @@ factory/bin/jira create --parent CHB-27 --summary "Bookings fail" --description-
 factory/bin/jira priority CHB-12 High   # High, Medium or Low (docs/process/priorities.md)
 factory/bin/jira description CHB-12 --file description.md   # replaces the whole description
 factory/bin/jira edit-comment CHB-12 10071 --body-file comment.md   # the agent's own comments only
-factory/bin/jira link CHB-88 --blocked-by CHB-146   # a "Blocks" link: CHB-146 blocks CHB-88
+factory/bin/jira link CHB-88 --blocked-by CHB-146   # a "Blocks" link: CHB-146 blocks CHB-88; only a real dependency, never a preferred order (rank it)
 factory/bin/jira parent CHB-12 CHB-27   # moves CHB-12 under the epic CHB-27; refuses a target that is not an epic, and a ticket that is one
 ```
 
