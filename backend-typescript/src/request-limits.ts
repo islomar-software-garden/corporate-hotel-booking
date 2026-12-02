@@ -26,9 +26,9 @@ export const DEFAULT_LIMITS: Readonly<RequestLimits> = {
   maxTrackedClients: 10_000,
 };
 
-type Env = Readonly<Record<string, string | undefined>>;
+export type Env = Readonly<Record<string, string | undefined>>;
 
-function intSetting(env: Env, name: string, fallback: number, minimum: number): number {
+export function intSetting(env: Env, name: string, fallback: number, minimum: number): number {
   const raw = env[name];
   if (raw === undefined || raw === "") return fallback;
   const value = /^[+-]?\d+$/.test(raw.trim()) ? Number(raw) : Number.NaN;

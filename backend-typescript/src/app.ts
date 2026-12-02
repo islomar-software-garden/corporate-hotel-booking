@@ -1,4 +1,6 @@
 /** Fastify application: the JSON API under /api. It answers like the Python backend (ADR-8a8a). */
+import { STATUS_CODES } from "node:http";
+
 import {
   serializerCompiler,
   validatorCompiler,
@@ -41,9 +43,9 @@ export async function createApp({
         .send({ detail: `Request body is larger than ${limits.maxBodyBytes} bytes.` });
     }
     const status = error.statusCode ?? 500;
-    if (status < 500) return reply.code(status).send({ detail: error.message });
-    request.log.error(error);
-    return reply.code(status).send({ detail: "Internal Server Error" });
+    if (status >= 500) request.log.error(error);
+    // Never `error.message`: a plugin or a dependency can put internal detail in it.
+    return reply.code(status).send({ detail: STATUS_CODES[status] ?? "Error" });
   });
 
   if (telemetry !== undefined) {

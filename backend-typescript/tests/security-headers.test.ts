@@ -50,3 +50,15 @@ test("an error answers 500 without its message, with the headers", async () => {
   expect(response.json()).toEqual({ detail: "Internal Server Error" });
   expect(response.headers).toHaveProperty("content-security-policy");
 });
+
+test("a client error answers its standard phrase, not the message of the code that threw it", async () => {
+  const app = await createApp();
+  app.get("/api/conflict", async () => {
+    throw Object.assign(new Error("secret detail"), { statusCode: 409 });
+  });
+
+  const response = await app.inject("/api/conflict");
+
+  expect(response.statusCode).toBe(409);
+  expect(response.json()).toEqual({ detail: "Conflict" });
+});
