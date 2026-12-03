@@ -21,10 +21,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 COMMAND = ("npm", "audit", "signatures")
-# Seconds to wait before the second and the third try. With TRY_TIMEOUT the worst case is
-# under 7 minutes; the shortest job that runs this has `timeout-minutes: 10`.
+# Seconds to wait before the second and the third try. A normal run takes seconds. With
+# TRY_TIMEOUT the worst case is under 4 minutes: the jobs that run this have
+# `timeout-minutes: 10` or more for all their steps.
 PAUSES = (10, 30)
-TRY_TIMEOUT = 120
+TRY_TIMEOUT = 60
 TIMED_OUT = 124
 
 ERROR_CODE = re.compile(r"^npm (?:error|ERR!) code (\S+)\s*$", re.MULTILINE)
@@ -38,9 +39,10 @@ RETRYABLE = re.compile(
 class Result:
     code: int
     output: str
+    timed_out: bool = False
 
 
-def run_npm() -> Result:
+def run_npm(timeout: float = TRY_TIMEOUT) -> Result:
     try:
         done = subprocess.run(  # noqa: S603 - fixed command
             COMMAND,
@@ -49,17 +51,20 @@ def run_npm() -> Result:
             text=True,
             errors="replace",
             check=False,
-            timeout=TRY_TIMEOUT,
+            timeout=timeout,
         )
-    except subprocess.TimeoutExpired:
-        return Result(TIMED_OUT, f"npm error code ETIMEDOUT\nno answer in {TRY_TIMEOUT} seconds\n")
+    except subprocess.TimeoutExpired as error:
+        # Python gives the partial output as bytes here, also with text=True.
+        partial = error.output or b""
+        text = partial if isinstance(partial, str) else partial.decode(errors="replace")
+        return Result(TIMED_OUT, text, timed_out=True)
     return Result(done.returncode, done.stdout)
 
 
-def registry_failed(output: str) -> bool:
-    """npm reported at least one error code, and each one is a network or registry code."""
-    codes = ERROR_CODE.findall(output)
-    return bool(codes) and all(RETRYABLE.fullmatch(code) for code in codes)
+def registry_failed(result: Result) -> bool:
+    """npm hung, or reported an error code. Every code it reported is a network or registry code."""
+    codes = ERROR_CODE.findall(result.output)
+    return (result.timed_out or bool(codes)) and all(RETRYABLE.fullmatch(code) for code in codes)
 
 
 def main(run: Callable[[], Result] = run_npm, sleep: Callable[[float], None] = time.sleep) -> int:
@@ -69,7 +74,9 @@ def main(run: Callable[[], Result] = run_npm, sleep: Callable[[float], None] = t
         print(result.output, end="", flush=True)
         if result.code == 0:
             return 0
-        if not registry_failed(result.output):
+        if result.timed_out:
+            print("\n::warning::npm audit signatures gave no answer in time and was stopped.")
+        if not registry_failed(result):
             print("::error::npm audit signatures failed. Not a registry error, so no new try.")
             return result.code
         if number < tries:

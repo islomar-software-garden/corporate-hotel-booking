@@ -8,11 +8,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from npm_audit_signatures import PAUSES, Result, main
+from npm_audit_signatures import PAUSES, TIMED_OUT, TRY_TIMEOUT, Result, main, run_npm
 
 # npm output of the failed runs, as the CI logs show it.
 # PR #196, run 46862974520 (2026-12-02), job e2e.
@@ -94,6 +95,24 @@ class NpmAuditSignaturesTest(unittest.TestCase):
         code, out, tries, _ = self.run_main(*[Result(1, INVALID_JSON)] * (len(PAUSES) + 1))
         self.assertEqual((code, tries), (1, len(PAUSES) + 1))
         self.assertIn("::error::", out)
+
+    def test_a_try_that_hangs_is_stopped_keeps_its_output_and_gets_a_new_try(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            npm = Path(tmp, "npm")
+            npm.write_text("#!/bin/sh\necho started\nexec sleep 30\n")
+            npm.chmod(0o755)
+            with mock.patch.dict(os.environ, {"PATH": f"{tmp}:{os.environ['PATH']}"}):
+                hung = run_npm(timeout=1)
+        self.assertEqual(hung, Result(TIMED_OUT, "started\n", timed_out=True))
+        code, out, tries, _ = self.run_main(hung, Result(0, PASSED))
+        self.assertEqual((code, tries), (0, 2))
+        self.assertIn("started\n", out)
+        self.assertIn("gave no answer in time", out)
+
+    def test_every_try_hanging_fails_well_inside_the_ten_minute_jobs(self):
+        hung = Result(TIMED_OUT, "", timed_out=True)
+        self.assertEqual(self.run_main(*[hung] * (len(PAUSES) + 1))[0], TIMED_OUT)
+        self.assertLessEqual((len(PAUSES) + 1) * TRY_TIMEOUT + sum(PAUSES), 240)
 
     def test_the_script_runs_npm_audit_signatures_in_the_current_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
