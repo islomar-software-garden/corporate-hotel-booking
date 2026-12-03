@@ -42,6 +42,7 @@
 - Amended 2026-12-03 (CHB-238): a minor or patch update of a version range in `pyproject.toml` is safe.
   Dependabot writes no update type for a range such as `uv_build>=0.13.9,<0.14.0`, so `supply-chain` asked for the human on #149, #176 and #195.
   `range_update_type` in `scripts/check_supply_chain.py` compares the range before and after. It reads only `>=X` and `>=X,<Y`.
+  A ceiling may move up within the same major, 0.x included (for example `<0.14.0` to `<0.15.0`), by any number of minors: CHB-206 treats those minors as safe.
   A floor or a ceiling that moves to a new major needs a human. So does a range it cannot read, or a floor that differs from the version Dependabot names.
 
 ## Context

@@ -567,6 +567,13 @@ class RangeUpdateTest(unittest.TestCase):
             with self.subTest(new):
                 self.assertEqual(self.range_type(old, new, version), "minor")
 
+    def test_a_trailer_name_with_extras_finds_its_requirement(self):
+        # Dependabot writes the extras in the trailer: PR #2, `uvicorn[standard]`.
+        texts = [self.pyproject(f"uvicorn[standard]>={v}") for v in ("0.40", "0.54.0")]
+        manifests = {"backend/pyproject.toml": (texts[0], texts[1])}
+        dependencies = parse_updated_dependencies(PR2_REQUIREMENT_UPDATE)
+        self.assertEqual(update_risks(dependencies, "uv", manifests), [])
+
     def test_a_ceiling_that_moves_to_a_new_major_is_a_major(self):
         self.assertEqual(
             self.range_type("uv_build>=0.13.9,<0.14.0", "uv_build>=0.13.10,<1.0.0", "0.13.10"),
