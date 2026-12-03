@@ -25,6 +25,7 @@ from check_supply_chain import (
     owner_approved_head,
     parse_updated_dependencies,
     pr_update_risks,
+    range_update_type,
     release_age_change,
     update_risks,
 )
@@ -118,6 +119,39 @@ updated-dependencies:
 Signed-off-by: dependabot[bot] <support@github.com>"""
 PR134_FILES = ["infra/gcp/.terraform.lock.hcl", "infra/gcp/versions.tf"]
 PR134_REF = "dependabot/terraform/infra/gcp/terraform-providers-6c8f9a2531"
+
+# Commit message and range as Dependabot wrote them on PR #195 (2026-12-02): a version range,
+# so the trailer has no update type (CHB-238). The rest of the manifest is shortened.
+PR195_RANGE = """Update uv-build requirement in /backend
+
+Updates the requirements on [uv-build](https://github.com/astral-sh/uv) to permit the latest version.
+- [Release notes](https://github.com/astral-sh/uv/releases)
+- [Changelog](https://github.com/astral-sh/uv/blob/main/CHANGELOG.md)
+- [Commits](https://github.com/astral-sh/uv/compare/0.13.9...0.13.10)
+
+---
+updated-dependencies:
+- dependency-name: uv-build
+  dependency-version: 0.13.10
+  dependency-type: direct:development
+...
+
+Signed-off-by: dependabot[bot] <support@github.com>"""
+PR195_REF = "dependabot/uv/backend/uv-build-gte-0.13.10-and-lt-0.14.0"
+PR195_BASE = """[project]
+name = "backend"
+dependencies = [
+    "fastapi>=0.121.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+exclude-newer = "7 days"
+"""
+PR195_HEAD = PR195_BASE.replace("uv_build>=0.13.9,<0.14.0", "uv_build>=0.13.10,<0.14.0")
 
 
 def dependabot_commit(sha=HEAD, message=SAFE_MINOR):
@@ -469,6 +503,109 @@ class DependabotUpdateTypeTest(unittest.TestCase):
         self.assertEqual(pr_update_risks(evidence(commits=[])), ["no commits"])
 
 
+class RangeUpdateTest(unittest.TestCase):
+    """CHB-238: Dependabot writes no update type for a version range."""
+
+    def pyproject(self, requirement):
+        return PR195_BASE.replace("uv_build>=0.13.9,<0.14.0", requirement)
+
+    def range_type(self, old, new, version):
+        manifests = {"backend/pyproject.toml": (self.pyproject(old), self.pyproject(new))}
+        return range_update_type("uv-build", version, manifests)
+
+    def decide_195(self, message=PR195_RANGE, base=PR195_BASE, head=PR195_HEAD):
+        return decide(
+            evidence(
+                changed_files=["backend/pyproject.toml"],
+                pr_head_ref=PR195_REF,
+                commits=[dependabot_commit(message=message)],
+                manifests={"backend/pyproject.toml": (base, head)},
+            )
+        )
+
+    def test_pr_195_passes_unattended(self):
+        verdict = self.decide_195()
+        self.assertTrue(verdict.ok, verdict.message)
+
+    def test_a_range_update_to_a_new_major_needs_the_human(self):
+        verdict = self.decide_195(
+            message=PR195_RANGE.replace("dependency-version: 0.13.10", "dependency-version: 1.0.0"),
+            head=self.pyproject("uv_build>=1.0.0,<2.0.0"),
+        )
+        self.assertFalse(verdict.ok)
+        self.assertIn("uv-build: major update to 1.0.0", verdict.message)
+
+    def test_an_unreadable_old_or_new_version_needs_the_human(self):
+        unreadable = self.pyproject("uv_build~=0.13.9")
+        for name, texts in {
+            "old": {"base": unreadable},
+            "new": {"head": unreadable},
+            "old file missing": {"base": None},
+            "new file missing": {"head": None},
+            "not TOML": {"head": "[project"},
+        }.items():
+            with self.subTest(name):
+                verdict = self.decide_195(**texts)
+                self.assertFalse(verdict.ok)
+                self.assertIn("uv-build: unknown update type none", verdict.message)
+
+    def test_a_playwright_range_update_needs_the_human(self):
+        verdict = self.decide_195(
+            message=PR195_RANGE.replace("name: uv-build", "name: playwright"),
+            base=self.pyproject("playwright>=0.13.9,<0.14.0"),
+            head=self.pyproject("playwright>=0.13.10,<0.14.0"),
+        )
+        self.assertFalse(verdict.ok)
+        self.assertIn("Playwright image", verdict.message)
+
+    def test_minor_and_patch_ranges(self):
+        for old, new, version in [
+            ("uv_build>=0.13.9,<0.14.0", "uv_build>=0.14.1,<0.15.0", "0.14.1"),
+            ("uv_build<0.14.0,>=0.13.9", "uv_build >= 0.13.10, < 0.14", "0.13.10"),
+            ("uv_build[x]>=1.2", "uv_build[x]>=1.3.0", "1.3.0"),
+        ]:
+            with self.subTest(new):
+                self.assertEqual(self.range_type(old, new, version), "minor")
+
+    def test_a_trailer_name_with_extras_finds_its_requirement(self):
+        # Dependabot writes the extras in the trailer: PR #2, `uvicorn[standard]`.
+        texts = [self.pyproject(f"uvicorn[standard]>={v}") for v in ("0.40", "0.54.0")]
+        manifests = {"backend/pyproject.toml": (texts[0], texts[1])}
+        dependencies = parse_updated_dependencies(PR2_REQUIREMENT_UPDATE)
+        self.assertEqual(update_risks(dependencies, "uv", manifests), [])
+
+    def test_a_ceiling_that_moves_to_a_new_major_is_a_major(self):
+        self.assertEqual(
+            self.range_type("uv_build>=0.13.9,<0.14.0", "uv_build>=0.13.10,<1.0.0", "0.13.10"),
+            "major",
+        )
+
+    def test_ranges_it_cannot_judge_have_no_type(self):
+        old = "uv_build>=0.13.9,<0.14.0"
+        for reason, new, version in [
+            ("the floor is not the trailer's version", "uv_build>=0.13.10,<0.14.0", "0.13.11"),
+            ("the floor goes down", "uv_build>=0.13.8,<0.14.0", "0.13.8"),
+            ("nothing changed", old, "0.13.9"),
+            ("the ceiling is gone", "uv_build>=0.13.10", "0.13.10"),
+            ("the ceiling goes down", "uv_build>=0.13.10,<0.13.12", "0.13.10"),
+            ("no floor", "uv_build<0.14.0", "0.13.10"),
+            ("a pre-release", "uv_build>=0.13.10rc1,<0.14.0", "0.13.10rc1"),
+            ("an exclusion", "uv_build>=0.13.10,<0.14.0,!=0.13.11", "0.13.10"),
+            ("a marker", "uv_build>=0.13.10,<0.14.0; python_version<'4'", "0.13.10"),
+            ("a URL", "uv_build @ https://example.com/uv_build.whl", "0.13.10"),
+            ("listed twice", 'uv_build>=0.13.10,<0.14.0", "uv-build>=0.13.10', "0.13.10"),
+        ]:
+            with self.subTest(reason):
+                self.assertIsNone(self.range_type(old, new, version))
+
+    def test_a_second_manifest_that_changes_or_cannot_be_read_gives_no_type(self):
+        good = (PR195_BASE, PR195_HEAD)
+        unreadable = (self.pyproject("uv_build~=0.13.9"), self.pyproject("uv_build~=1.0"))
+        for other in (good, unreadable):
+            manifests = {"a/pyproject.toml": good, "b/pyproject.toml": other}
+            self.assertIsNone(range_update_type("uv-build", "0.13.10", manifests))
+
+
 class TerraformTest(unittest.TestCase):
     """CHB-207: Terraform provider pins pass through the supply-chain check, not CODEOWNERS."""
 
@@ -655,6 +792,15 @@ class GitRepoTest(unittest.TestCase):
         verdict = decide(found)
         self.assertFalse(verdict.ok)
         self.assertIn("Release-age settings changed", verdict.message)
+
+    def test_gather_reads_the_pyproject_before_and_after(self):
+        # CHB-238: the update type of a version range comes from both texts.
+        (self.repo / "backend/pyproject.toml").write_text(PR195_BASE)
+        git(self.repo, "commit", "-q", "-am", "range")
+        self.base = rev(self.repo, "HEAD")
+        head = self.commit_head({"backend/pyproject.toml": PR195_HEAD})
+        found = self.gather_dependabot_pr(head, PR195_REF)
+        self.assertEqual(found.manifests, {"backend/pyproject.toml": (PR195_BASE, PR195_HEAD)})
 
     def test_gather_skips_the_content_of_binary_files(self):
         # CHB-161: a PNG in a PR made the check crash with a UnicodeDecodeError.

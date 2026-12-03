@@ -10,7 +10,9 @@ place for them (ADR-ebe6). A PR passes when:
 - the PR author is `dependabot[bot]`, every commit is Dependabot's (author
   `dependabot[bot]`, committer `web-flow`, a signature GitHub verified: GitHub records
   Dependabot commits this way), and the update is safe: patch or minor, read from the
-  commits' `updated-dependencies` trailer (see update_risks). A release-age
+  commits' `updated-dependencies` trailer (see update_risks). For a version range the
+  trailer has no update type: range_update_type compares the range in `pyproject.toml`
+  before and after (CHB-238). A release-age
   change (`min-release-age*` in `.npmrc`, `exclude-newer*` in `uv.toml` or
   `pyproject.toml`, any change to `pnpm-workspace.yaml`, `.yarnrc.yml` or
   `bunfig.toml`) rules this path out. The `dependabot-branches` ruleset lets only
@@ -35,7 +37,7 @@ import subprocess
 import sys
 import tomllib
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 API = "https://api.github.com"
@@ -255,12 +257,111 @@ def parse_updated_dependencies(message: str) -> list[dict[str, str]] | None:
     return None
 
 
-def update_risks(dependencies: list[dict[str, str]] | None, ecosystem: str) -> list[str]:
+# Update type of a version range (CHB-238). Dependabot writes no `update-type` for a range
+# such as `uv_build>=0.13.9,<0.14.0`, so it comes from the range before and after.
+
+# Path of a changed `pyproject.toml`: its text at the fork point and at the head.
+Manifests = dict[str, tuple[str | None, str | None]]
+Version = tuple[int, ...]
+
+REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?(.*)", re.DOTALL)
+RANGE_CLAUSE = re.compile(r"\s*(>=|<)\s*([0-9.]+)\s*")
+
+
+def _normalized(name: str) -> str:
+    """PEP 503, without extras: the trailer says `uv-build`, the manifest `uv_build`."""
+    return re.sub(r"[-_.]+", "-", name.partition("[")[0].strip()).lower()
+
+
+def _version(text: str) -> Version:
+    """`0.14` as (0, 14, 0). Raises SettingsError for anything but one to three numbers."""
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+){0,2}", text):
+        raise SettingsError(f"not a plain version: {text}")
+    parts = [int(part) for part in text.split(".")]
+    return tuple(parts + [0] * (3 - len(parts)))
+
+
+def _requirements(text: str) -> list[str]:
+    """Every requirement string of a pyproject.toml. Raises SettingsError on another shape."""
+    try:
+        document = tomllib.loads(text)
+        project = document.get("project", {})
+        groups = [
+            document.get("build-system", {}).get("requires", []),
+            project.get("dependencies", []),
+            *project.get("optional-dependencies", {}).values(),
+            *document.get("dependency-groups", {}).values(),
+        ]
+    except (tomllib.TOMLDecodeError, AttributeError) as error:
+        raise SettingsError(str(error)) from error
+    if not all(isinstance(group, list) for group in groups):
+        raise SettingsError("a requirement list is not a list")
+    return [entry for group in groups for entry in group if isinstance(entry, str)]
+
+
+def _range_of(name: str, text: str | None) -> tuple[Version, Version | None] | None:
+    """(floor, ceiling) of the requirement on `name`: `>=X` or `>=X,<Y`, in any order.
+
+    None when the manifest does not name it. Raises SettingsError when the manifest names it
+    twice, writes it in any other form or does not parse.
+    """
+    matches = [m for m in map(REQUIREMENT.fullmatch, _requirements(text or "")) if m]
+    specifiers = [m[2] for m in matches if _normalized(m[1]) == _normalized(name)]
+    if not specifiers:
+        return None
+    if len(specifiers) > 1:
+        raise SettingsError(f"{name} is listed more than once")
+    bounds: dict[str, Version] = {}
+    for clause in specifiers[0].split(","):
+        match = RANGE_CLAUSE.fullmatch(clause)
+        if not match or match[1] in bounds:
+            raise SettingsError(f"{name}: not a plain range: {specifiers[0]}")
+        bounds[match[1]] = _version(match[2])
+    if ">=" not in bounds:
+        raise SettingsError(f"{name}: no lower bound")
+    return bounds[">="], bounds.get("<")
+
+
+def range_update_type(name: str, version: str, manifests: Manifests) -> str | None:
+    """`major` or `minor` (patch included) for a range update, None when it cannot tell.
+
+    Both ends of the range count: a ceiling that moves to a new major lets that major in
+    later, with no further change to the range. None means a human decides.
+    """
+    try:
+        target = _version(version)
+        ranges = [(_range_of(name, base), _range_of(name, head)) for base, head in manifests.values()]
+    except SettingsError:
+        return None
+    changed = [(base, head) for base, head in ranges if base != head]
+    if len(changed) != 1:
+        return None
+    base, head = changed[0]
+    if base is None or head is None:
+        return None
+    (old, old_ceiling), (new, new_ceiling) = base, head
+    if new != target or new <= old:
+        return None
+    if old_ceiling is None or new_ceiling is None:
+        if old_ceiling != new_ceiling:
+            return None
+    elif new_ceiling < old_ceiling or new_ceiling <= new:
+        return None
+    elif new_ceiling[0] != old_ceiling[0]:
+        return "major"
+    return "major" if new[0] != old[0] else "minor"
+
+
+def update_risks(
+    dependencies: list[dict[str, str]] | None, ecosystem: str, manifests: Manifests | None = None
+) -> list[str]:
     """Reasons an update needs a human. An empty list means safe.
 
-    Mirrors the `decide` step of .github/workflows/dependabot-auto-merge.yml: safe are
+    Same rules as the `decide` step of .github/workflows/dependabot-auto-merge.yml: safe are
     patch and minor updates, 0.x included (human decision 2026-11-19, CHB-206), and
-    GitHub Actions bumps without an update type.
+    GitHub Actions bumps without an update type. That step reads the update type from
+    `dependabot/fetch-metadata`, which also has one for a version range. This function
+    works it out from the manifests (range_update_type).
     """
     if not dependencies:
         return ["no dependency metadata"]
@@ -269,6 +370,9 @@ def update_risks(dependencies: list[dict[str, str]] | None, ecosystem: str) -> l
         name = dependency.get("dependency-name", "?")
         version = dependency.get("dependency-version", "")
         update_type = dependency.get("update-type", "")
+        if not update_type and ecosystem != "github_actions":
+            range_type = range_update_type(name, version, manifests or {})
+            update_type = f"version-update:semver-{range_type}" if range_type else ""
         if "playwright" in name:
             reasons.append(f"{name}: the Playwright image in deploy.yml must move in the same PR")
         elif update_type == "version-update:semver-major":
@@ -303,6 +407,7 @@ class Evidence:
     reviews: list[dict]
     owner: str
     head_sha: str
+    manifests: Manifests = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -319,7 +424,9 @@ def pr_update_risks(evidence: Evidence) -> list[str]:
     ]
     if any(t != trailers[0] for t in trailers):
         return ["the commits disagree on `updated-dependencies`"]
-    return update_risks(trailers[0], dependabot_ecosystem(evidence.pr_head_ref))
+    return update_risks(
+        trailers[0], dependabot_ecosystem(evidence.pr_head_ref), evidence.manifests
+    )
 
 
 def _dependabot_problems(evidence: Evidence) -> list[str]:
@@ -421,8 +528,12 @@ def gather(args: argparse.Namespace, token: str) -> Evidence:
     files = changed_files(args.base, args.head)
     fork_point = merge_base(args.base, args.head)
     release_age_files = []
+    manifests: Manifests = {}
     for path in filter(has_release_age_settings, files):
-        reason = release_age_change(path, file_at(fork_point, path), file_at(args.head, path))
+        base_text, head_text = file_at(fork_point, path), file_at(args.head, path)
+        if PurePosixPath(path).name == "pyproject.toml":
+            manifests[path] = (base_text, head_text)
+        reason = release_age_change(path, base_text, head_text)
         if reason:
             print(f"{path}: release-age settings: {reason}")
             release_age_files.append(path)
@@ -444,6 +555,7 @@ def gather(args: argparse.Namespace, token: str) -> Evidence:
         reviews=list(reviews),
         owner=args.owner,
         head_sha=args.head,
+        manifests=manifests,
     )
 
 
