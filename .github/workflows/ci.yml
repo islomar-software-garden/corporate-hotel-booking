@@ -160,7 +160,8 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: python3 -I ../scripts/check_release_age.py --base "origin/$BASE_REF" package-lock.json
       - run: npm ci
-      - run: npm audit signatures
+      - name: Registry signatures and attestations (tries again on a registry error, CHB-239)
+        run: python3 -I ../scripts/npm_audit_signatures.py
       - name: Provenance and trusted publisher downgrades
         if: github.event_name == 'pull_request'
         uses: danielroe/provenance-action@fcc45fd5a5b818c477432b32c838dcd0c79cd2dd # v0.2.0
@@ -207,7 +208,8 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: python3 -I ../scripts/check_release_age.py --base "origin/$BASE_REF" package-lock.json
       - run: npm ci
-      - run: npm audit signatures
+      - name: Registry signatures and attestations (tries again on a registry error, CHB-239)
+        run: python3 -I ../scripts/npm_audit_signatures.py
       - name: Provenance and trusted publisher downgrades
         if: github.event_name == 'pull_request'
         uses: danielroe/provenance-action@fcc45fd5a5b818c477432b32c838dcd0c79cd2dd # v0.2.0
@@ -274,7 +276,8 @@ jobs:
         run: python3 -I ../scripts/check_release_age.py --base "origin/$BASE_REF" package-lock.json
       - run: npm ci
         working-directory: e2e
-      - run: npm audit signatures
+      - name: Registry signatures and attestations (tries again on a registry error, CHB-239)
+        run: python3 -I ../scripts/npm_audit_signatures.py
         working-directory: e2e
       - name: Provenance and trusted publisher downgrades
         if: github.event_name == 'pull_request'
