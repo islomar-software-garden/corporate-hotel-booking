@@ -115,6 +115,8 @@ Human decisions: npm on 2026-11-06 (CHB-95 slice 2), uv on 2026-11-10 (CHB-95 AC
 These run as steps of the `backend`, `frontend` and `e2e` jobs, so auto-merge waits for them.
 
 - `npm audit signatures` after each `npm ci`: registry signatures and attestations must verify.
+  `scripts/npm_audit_signatures.py` runs it and tries again, at most twice, only on a network or registry error (CHB-239).
+  An invalid or missing signature or attestation fails on the first try. When every try fails, the job fails.
 - `danielroe/provenance-action` v0.2.0, pinned by commit: fails when a changed lockfile entry loses npm provenance, trusted publisher or staged publishing compared with the base branch.
   It has no runtime dependencies and calls only `registry.npmjs.org`.
 - `scripts/check_playwright_image.py`: the Playwright images of the `e2e` job in `ci.yml` and the smoke job in `deploy.yml` must match `@playwright/test` in `e2e/package-lock.json`.
