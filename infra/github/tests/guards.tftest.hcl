@@ -32,8 +32,47 @@ override_data {
   values = { body = "{\"state\":\"configured\",\"languages\":[\"actions\",\"javascript-typescript\",\"python\"]}" }
 }
 
+override_data {
+  target = data.github_rest_api.fork_pr_approval
+  values = { body = "{\"approval_policy\":\"all_external_contributors\"}" }
+}
+
 run "all_guards_pass" {
   command = plan
+}
+
+# CHB-175: a workflow from a fork runs only after a person approves it, also for a contributor with a merged PR.
+run "fork_workflows_without_approval_fail_the_plan" {
+  command = plan
+
+  override_data {
+    target = data.github_rest_api.fork_pr_approval
+    values = { body = "{\"approval_policy\":\"first_time_contributors\"}" }
+  }
+
+  expect_failures = [terraform_data.guards]
+}
+
+# CHB-175: the planner credential is reachable only through this environment, so each run needs the human.
+run "terraform_plan_environment_needs_the_human" {
+  command = plan
+
+  assert {
+    condition     = github_repository_environment.terraform_plan.environment == "terraform-plan"
+    error_message = "The environment must be named terraform-plan: the planner's condition in infra/gcp will name it (CHB-175)."
+  }
+  assert {
+    condition     = try(tolist(github_repository_environment.terraform_plan.reviewers[0].users), []) == tolist([966013])
+    error_message = "The human must be the only required reviewer of terraform-plan (CHB-175)."
+  }
+  assert {
+    condition     = github_repository_environment.terraform_plan.prevent_self_review == true && github_repository_environment.terraform_plan.can_admins_bypass == false
+    error_message = "Nobody may approve their own run or bypass the review of terraform-plan (CHB-175)."
+  }
+  assert {
+    condition     = length(github_repository_environment.terraform_plan.deployment_branch_policy) == 0
+    error_message = "terraform-plan must have no branch policy: its job runs on refs/pull/N/merge, which a main-only policy refuses (CHB-175)."
+  }
 }
 
 run "codeql_default_setup_off_fails_the_plan" {

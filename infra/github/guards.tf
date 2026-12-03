@@ -15,6 +15,11 @@ data "github_rest_api" "codeql_default_setup" {
   endpoint = "repos/${github_repository.this.full_name}/code-scanning/default-setup"
 }
 
+# Approval of workflows from forks (CHB-175). Provider 6.13.0 has no resource for it.
+data "github_rest_api" "fork_pr_approval" {
+  endpoint = "repos/${github_repository.this.full_name}/actions/permissions/fork-pr-contributor-approval"
+}
+
 # Repository-level Actions secrets reach any workflow, including one edited on an agent branch.
 # Secrets belong in an environment limited to main (ADR-d7b7, CHB-86). Names only: the data
 # source never reads values.
@@ -31,6 +36,10 @@ resource "terraform_data" "guards" {
     precondition {
       condition     = try(jsondecode(data.github_rest_api.codeql_default_setup.body).state, "") == "configured"
       error_message = "CodeQL default setup is off (state: ${try(jsondecode(data.github_rest_api.codeql_default_setup.body).state, "unreadable response")}). Turn it on: GitHub > Settings > Advanced Security > Code scanning > CodeQL analysis > Set up > Default > Enable CodeQL (CHB-134)."
+    }
+    precondition {
+      condition     = try(jsondecode(data.github_rest_api.fork_pr_approval.body).approval_policy, "") == "all_external_contributors"
+      error_message = "Workflows from forks can run without approval (policy: ${try(jsondecode(data.github_rest_api.fork_pr_approval.body).approval_policy, "unreadable response")}). Change it: GitHub > Settings > Actions > General > Approval for running fork pull request workflows from contributors > Require approval for all external contributors > Save (CHB-175)."
     }
     precondition {
       condition     = length(data.github_actions_secrets.repository.secrets) == 0
