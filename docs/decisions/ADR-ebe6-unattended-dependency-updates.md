@@ -39,6 +39,10 @@
 - Amended 2026-11-20 (CHB-213): "needs a human" means the human's approval of the head commit, not a manual merge.
   PR #148 (jsdom 30 to 31) waited approved and green until the human asked why it had not merged. The merge click added no check.
   After that approval, `.github/workflows/dependabot-approved-merge.yml` turns auto-merge (squash) on. See "Auto-merge" below.
+- Amended 2026-12-03 (CHB-238): a minor or patch update of a version range in `pyproject.toml` is safe.
+  Dependabot writes no update type for a range such as `uv_build>=0.13.9,<0.14.0`, so `supply-chain` asked for the human on #149, #176 and #195.
+  `range_update_type` in `scripts/check_supply_chain.py` compares the range before and after. It reads only `>=X` and `>=X,<Y`.
+  A floor or a ceiling that moves to a new major needs a human. So does a range it cannot read, or a floor that differs from the version Dependabot names.
 
 ## Context
 
