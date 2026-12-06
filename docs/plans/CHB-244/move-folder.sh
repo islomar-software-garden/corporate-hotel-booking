@@ -40,7 +40,7 @@ fi
 echo "  ok       $OLD exists, $NEW is free, no uncommitted changes"
 
 echo "== 2. Linked worktrees to repair"
-mapfile -t LISTED < <(git -C "$OLD" worktree list --porcelain | awk '/^worktree /{print $2}' | grep -vxF "$OLD" || true)
+mapfile -t LISTED < <(git -C "$OLD" worktree list --porcelain | sed -n 's/^worktree //p' | grep -vxF "$OLD" || true)
 WORKTREES=() # the path of each worktree after the move: nested ones move with the folder
 for w in "${LISTED[@]}"; do
   if [ ! -e "$w" ]; then echo "  MISSING  $w (git worktree prune removes it)"; continue; fi
@@ -51,7 +51,8 @@ for w in "${LISTED[@]}"; do
 done
 
 echo "== 3. Sandbox volumes of the old path"
-hash="$(printf '%s' "$OLD" | sha256sum | cut -c1-12)"
+# .devcontainer/run hashes the git top-level path, which resolves symlinks in $HOME.
+hash="$(printf '%s' "$(git -C "$OLD" rev-parse --show-toplevel)" | sha256sum | cut -c1-12)"
 VOLUMES=()
 for v in "chb-sandbox-nm-$hash" "chb-sandbox-nm-ts-$hash"; do
   if docker volume inspect "$v" >/dev/null 2>&1; then
