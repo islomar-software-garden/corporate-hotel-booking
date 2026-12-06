@@ -1,9 +1,5 @@
 locals {
   repository = "corporate-hotel-booking"
-  # CHB-243 step 1 renames only github_repository.this. Every other resource keeps the old name, which GitHub
-  # redirects: in provider v6.13.0 a change of `repository` replaces labels, the autolink, Dependabot security
-  # updates and vulnerability alerts. Step 2 moves them to local.repository and removes this local.
-  old_repository = "corporate-hotel-booking-software-factory"
   # GitHub Actions. Pinning checks to it stops any other app from satisfying them.
   github_actions_app_id = 15368
   # Dependabot, from `gh api /apps/dependabot --jq .id`.
@@ -21,7 +17,7 @@ locals {
 
 import {
   to = github_repository.this
-  id = local.old_repository
+  id = local.repository
 }
 
 resource "github_repository" "this" {
@@ -89,11 +85,11 @@ resource "github_repository" "this" {
 # github_repository leaves the setting alone: that field is Optional+Computed.
 import {
   to = github_repository_vulnerability_alerts.this
-  id = local.old_repository
+  id = local.repository
 }
 
 resource "github_repository_vulnerability_alerts" "this" {
-  repository = local.old_repository
+  repository = local.repository
   enabled    = true
 
   # Destroying this resource disables the alerts on GitHub.
@@ -105,12 +101,12 @@ resource "github_repository_vulnerability_alerts" "this" {
 import {
   for_each = local.variables
   to       = github_actions_variable.this[each.key]
-  id       = "${local.old_repository}:${each.key}"
+  id       = "${local.repository}:${each.key}"
 }
 
 resource "github_actions_variable" "this" {
   for_each      = local.variables
-  repository    = local.old_repository
+  repository    = local.repository
   variable_name = each.key
   value         = each.value
 }
@@ -121,11 +117,11 @@ resource "github_actions_variable" "this" {
 # Needs the alerts above.
 import {
   to = github_repository_dependabot_security_updates.this
-  id = local.old_repository
+  id = local.repository
 }
 
 resource "github_repository_dependabot_security_updates" "this" {
-  repository = local.old_repository
+  repository = local.repository
   enabled    = true
 
   depends_on = [github_repository_vulnerability_alerts.this]

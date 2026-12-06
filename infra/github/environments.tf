@@ -17,12 +17,12 @@ locals {
 # Created by hand for deploy.yml (no protection rules, any branch).
 import {
   to = github_repository_environment.this["production"]
-  id = "${local.old_repository}:production"
+  id = "${local.repository}:production"
 }
 
 resource "github_repository_environment" "this" {
   for_each    = toset(local.environments)
-  repository  = local.old_repository
+  repository  = local.repository
   environment = each.value
 
   # Admins (the human) cannot bypass the protection rules either (CHB-96).
@@ -37,7 +37,7 @@ resource "github_repository_environment" "this" {
 
 resource "github_repository_environment_deployment_policy" "main" {
   for_each       = github_repository_environment.this
-  repository     = local.old_repository
+  repository     = local.repository
   environment    = each.value.environment
   branch_pattern = "main"
 }
@@ -48,7 +48,7 @@ resource "github_repository_environment_deployment_policy" "main" {
 # No branch policy: the job runs on refs/pull/N/merge, which a main-only policy refuses. The approval is the protection.
 # The environment must exist before a workflow names it: GitHub creates a missing one with no protection.
 resource "github_repository_environment" "terraform_plan" {
-  repository  = local.old_repository
+  repository  = local.repository
   environment = "terraform-plan"
 
   can_admins_bypass = false

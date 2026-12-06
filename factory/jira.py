@@ -136,7 +136,7 @@ BULLET_PATTERN = re.compile(r"^- (?P<text>.*)$")
 ORDERED_PATTERN = re.compile(r"^([1-9][0-9]*)\. (?P<text>.*)$")
 TASK_PATTERN = re.compile(r"^- \[(?P<mark>[ xX])\] (?P<text>.*)$")  # a task list item (CHB-154)
 ORDER_BY_PATTERN = re.compile(r"\border\s+by\b", re.IGNORECASE)
-PULL_URL = "https://github.com/islomar-software-garden/corporate-hotel-booking-software-factory/pull/"
+PULL_URL = "https://github.com/islomar-software-garden/corporate-hotel-booking/pull/"
 REFERENCE_PATTERN = re.compile(
     URL_PATTERN.pattern
     + rf"|(?<![\w-])(?P<key>{PROJECT}-[1-9][0-9]*)(?![\w-])"

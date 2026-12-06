@@ -2183,7 +2183,7 @@ class DescriptionTest(unittest.TestCase):
 
 
 BROWSE = "https://islomar.atlassian.net/browse/"
-PULL = "https://github.com/islomar-software-garden/corporate-hotel-booking-software-factory/pull/"
+PULL = "https://github.com/islomar-software-garden/corporate-hotel-booking/pull/"
 
 
 def _link(text: str, href: str) -> dict[str, Any]:

@@ -2,7 +2,7 @@
 # The agent App has no administration permission, so the ruleset still binds it.
 resource "github_repository_ruleset" "main" {
   name        = "main"
-  repository  = local.old_repository
+  repository  = local.repository
   target      = "branch"
   enforcement = "active"
 
@@ -70,7 +70,7 @@ resource "github_repository_ruleset" "main" {
 # Dependabot PR, comment `@dependabot rebase`.
 resource "github_repository_ruleset" "dependabot_branches" {
   name        = "dependabot-branches"
-  repository  = local.old_repository
+  repository  = local.repository
   target      = "branch"
   enforcement = "active"
 
@@ -101,7 +101,7 @@ resource "github_repository_ruleset" "dependabot_branches" {
 # this ruleset stops the tag from being pushed at all.
 resource "github_repository_ruleset" "branch_named_tags" {
   name        = "branch-named-tags"
-  repository  = local.old_repository
+  repository  = local.repository
   target      = "tag"
   enforcement = "active"
 

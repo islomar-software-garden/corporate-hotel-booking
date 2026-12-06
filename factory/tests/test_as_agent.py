@@ -140,7 +140,7 @@ class KeyCommandOverrideTest(unittest.TestCase):
             self.assertNotIn("secret", str(caught.exception))
 
 
-URL = "https://github.com/islomar-software-garden/corporate-hotel-booking-software-factory/pull/61"
+URL = "https://github.com/islomar-software-garden/corporate-hotel-booking/pull/61"
 
 
 def _gh(create_code: int = 0, create_out: str = f"Creating pull request\n{URL}\n", merge_code: int = 0) -> Any:
@@ -268,21 +268,21 @@ def _api(answers: dict[str, object]) -> Any:
 
 
 class InstallationTokenTest(unittest.TestCase):
-    """CHB-218: the App installation is found under the first name that answers. CHB-242: the new name comes first."""
+    """CHB-218: the App installation is found under the first name that answers. CHB-243: the renamed repository comes first."""
 
-    NEW, OLD, PERSONAL = REPOSITORY_CANDIDATES
+    NEW, OLD = REPOSITORY_CANDIDATES
 
     def _token(self, api: Any) -> str:
         with mock.patch.object(as_agent, "_sign", lambda signing_input, key: "jwt"):
             return installation_token("Iv23client", b"key", api=api)
 
-    def test_the_renamed_repository_is_queried_first_and_a_404_falls_back_to_the_current_name(self) -> None:
+    def test_the_renamed_repository_is_queried_first_and_a_404_falls_back_to_the_personal_name(self) -> None:
         new = "/repos/islomar-software-garden/corporate-hotel-booking/installation"
-        current = "/repos/islomar-software-garden/corporate-hotel-booking-software-factory/installation"
-        api = _api({new: _http_error(404), current: {"id": 7}, "/app/installations/7/access_tokens": {"token": "ghs_x"}})
+        personal = "/repos/islomar/corporate-hotel-booking-software-factory/installation"
+        api = _api({new: _http_error(404), personal: {"id": 7}, "/app/installations/7/access_tokens": {"token": "ghs_x"}})
 
         self.assertEqual(self._token(api), "ghs_x")
-        self.assertEqual([path for _, path, _ in api.calls], [new, current, "/app/installations/7/access_tokens"])
+        self.assertEqual([path for _, path, _ in api.calls], [new, personal, "/app/installations/7/access_tokens"])
 
     def test_a_404_on_the_first_name_tries_the_next(self) -> None:
         api = _api(
