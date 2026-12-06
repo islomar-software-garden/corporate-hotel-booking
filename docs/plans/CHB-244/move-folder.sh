@@ -8,7 +8,9 @@
 #
 # Steps: move the folder, repair every linked worktree, set origin to the new GitHub URL, remove the sandbox
 # node_modules volumes of the old path (.devcontainer/run names them after a hash of the path; the next run
-# creates new ones). Roll back: mv the folder back and run `git worktree repair` again.
+# creates new ones). Worktrees nested under the old folder move with it and are repaired at their new path; their
+# old sandbox volumes stay until `make clean-worktrees` removes them. Roll back: mv the folder back and run
+# `git worktree repair` again.
 set -euo pipefail
 
 DRY_RUN="${DRY_RUN:-1}"
@@ -25,15 +27,27 @@ echo "== 1. Preconditions (DRY_RUN=$DRY_RUN)"
 [ -d "$OLD/.git" ] || { echo "MISSING $OLD/.git"; exit 2; }
 [ ! -e "$NEW" ] || { echo "$NEW already exists: nothing is moved"; exit 2; }
 [ -z "$(git -C "$OLD" status --porcelain)" ] || { echo "$OLD has uncommitted changes: commit or stash them first"; exit 2; }
-if pgrep -af "claude" | grep -v pgrep | grep -q "corporate-hotel-booking-software-factory"; then
-  echo "  warning  a process names the old folder; close Claude Code sessions in it before DRY_RUN=0"
+# A Claude Code process whose working folder is inside the old folder breaks when the folder moves.
+busy=""
+for pid in $(pgrep -f claude || true); do
+  cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null || true)"
+  case "$cwd" in "$OLD" | "$OLD"/*) busy="$busy $pid" ;; esac
+done
+if [ -n "$busy" ]; then
+  if [ "$DRY_RUN" = "0" ]; then echo "Claude Code runs in $OLD (PID$busy): close it first"; exit 2; fi
+  echo "  warning  Claude Code runs in the old folder (PID$busy): close it before DRY_RUN=0"
 fi
 echo "  ok       $OLD exists, $NEW is free, no uncommitted changes"
 
 echo "== 2. Linked worktrees to repair"
-mapfile -t WORKTREES < <(git -C "$OLD" worktree list --porcelain | awk '/^worktree /{print $2}' | grep -vxF "$OLD" || true)
-for w in "${WORKTREES[@]}"; do
-  if [ -e "$w" ]; then echo "  repair   $w"; else echo "  MISSING  $w (git worktree prune removes it)"; fi
+mapfile -t LISTED < <(git -C "$OLD" worktree list --porcelain | awk '/^worktree /{print $2}' | grep -vxF "$OLD" || true)
+WORKTREES=() # the path of each worktree after the move: nested ones move with the folder
+for w in "${LISTED[@]}"; do
+  if [ ! -e "$w" ]; then echo "  MISSING  $w (git worktree prune removes it)"; continue; fi
+  case "$w" in
+    "$OLD"/*) WORKTREES+=("$NEW/${w#"$OLD/"}"); echo "  repair   $w -> $NEW/${w#"$OLD/"}" ;;
+    *) WORKTREES+=("$w"); echo "  repair   $w" ;;
+  esac
 done
 
 echo "== 3. Sandbox volumes of the old path"
@@ -53,9 +67,7 @@ echo "== 4. Move"
 run mv "$OLD" "$NEW"
 
 echo "== 5. Repair worktrees"
-existing=()
-for w in "${WORKTREES[@]}"; do [ -e "$w" ] && existing+=("$w"); done
-if [ "${#existing[@]}" -gt 0 ]; then run git -C "$NEW" worktree repair "${existing[@]}"; fi
+if [ "${#WORKTREES[@]}" -gt 0 ]; then run git -C "$NEW" worktree repair "${WORKTREES[@]}"; fi
 
 echo "== 6. origin"
 echo "  now      $(git -C "$OLD" remote get-url origin 2>/dev/null || git -C "$NEW" remote get-url origin)"
