@@ -268,9 +268,19 @@ def _api(answers: dict[str, object]) -> Any:
 
 
 class InstallationTokenTest(unittest.TestCase):
-    """CHB-218: the App installation is found under the organization name, then the personal one."""
+    """CHB-218: the App installation is found under the first name that answers. CHB-242: the new name comes first."""
 
-    NEW, OLD = REPOSITORY_CANDIDATES
+    NEW, OLD, PERSONAL = REPOSITORY_CANDIDATES
+
+    def test_the_renamed_repository_is_tried_first_then_the_old_names(self) -> None:
+        self.assertEqual(
+            REPOSITORY_CANDIDATES,
+            (
+                "islomar-software-garden/corporate-hotel-booking",
+                "islomar-software-garden/corporate-hotel-booking-software-factory",
+                "islomar/corporate-hotel-booking-software-factory",
+            ),
+        )
 
     def _token(self, api: Any) -> str:
         with mock.patch.object(as_agent, "_sign", lambda signing_input, key: "jwt"):
@@ -291,7 +301,7 @@ class InstallationTokenTest(unittest.TestCase):
             [
                 ("GET", f"/repos/{self.NEW}/installation", None),
                 ("GET", f"/repos/{self.OLD}/installation", None),
-                ("POST", "/app/installations/7/access_tokens", {"repositories": ["corporate-hotel-booking-software-factory"]}),
+                ("POST", "/app/installations/7/access_tokens", {"repository_ids": [1447565814]}),
             ],
         )
 
@@ -300,6 +310,13 @@ class InstallationTokenTest(unittest.TestCase):
 
         self.assertEqual(self._token(api), "ghs_y")
         self.assertEqual([path for _, path, _ in api.calls], [f"/repos/{self.NEW}/installation", "/app/installations/9/access_tokens"])
+
+    def test_the_token_is_scoped_by_repository_id_so_a_rename_does_not_break_it(self) -> None:
+        api = _api({f"/repos/{self.NEW}/installation": {"id": 9}, "/app/installations/9/access_tokens": {"token": "ghs_y"}})
+
+        self._token(api)
+
+        self.assertEqual(api.calls[-1], ("POST", "/app/installations/9/access_tokens", {"repository_ids": [1447565814]}))
 
     def test_an_error_other_than_404_stops(self) -> None:
         api = _api({f"/repos/{self.NEW}/installation": _http_error(401)})

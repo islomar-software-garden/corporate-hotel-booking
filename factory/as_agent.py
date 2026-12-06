@@ -58,11 +58,16 @@ import op_service_account  # noqa: E402
 
 CLIENT_ID = "Iv23li3OLZUlWY7ZMLdr"
 APP_SLUG = "chb-factory-agent"
-REPOSITORY_NAME = "corporate-hotel-booking-software-factory"
-# The repository moved to the organization on 2026-12-01 (CHB-221).
-REPOSITORY = f"islomar-software-garden/{REPOSITORY_NAME}"
-# The App installation is looked up under each name in turn (CHB-218). CHB-223 drops the personal name.
-REPOSITORY_CANDIDATES = (REPOSITORY, f"islomar/{REPOSITORY_NAME}")
+# The repository moved to the organization on 2026-12-01 (CHB-221). CHB-242 renames it to NEW_REPOSITORY
+# with `make infra-apply`. REPOSITORY keeps the old name, which works before the apply and redirects after it;
+# the follow-up of CHB-242 switches it to the new name.
+OLD_REPOSITORY_NAME = "corporate-hotel-booking-software-factory"
+REPOSITORY = f"islomar-software-garden/{OLD_REPOSITORY_NAME}"
+NEW_REPOSITORY = "islomar-software-garden/corporate-hotel-booking"
+# Its numeric ID survives a rename and a transfer. The token is scoped by it, not by name (CHB-242).
+REPOSITORY_ID = 1447565814
+# The App installation is looked up under each name in turn (CHB-218): the new name first. CHB-223 drops the personal name.
+REPOSITORY_CANDIDATES = (NEW_REPOSITORY, REPOSITORY, f"islomar/{OLD_REPOSITORY_NAME}")
 KEY_COMMAND = f"op document get chb-factory-agent.2026-11-06.private-key --vault {op_service_account.VAULT}"
 KEY_TIMEOUT_SECONDS = 60
 EXIT_NO_KEY = 3
@@ -196,7 +201,7 @@ def installation_token(client_id: str, private_key: bytes, api: Callable[..., An
             "POST",
             f"/app/installations/{installation['id']}/access_tokens",
             f"Bearer {app_jwt}",
-            {"repositories": [repository.split("/")[1]]},
+            {"repository_ids": [REPOSITORY_ID]},
         )
         return str(token["token"])
     raise NoInstallationError(f"the App {APP_SLUG} is not installed on {' or '.join(REPOSITORY_CANDIDATES)}")

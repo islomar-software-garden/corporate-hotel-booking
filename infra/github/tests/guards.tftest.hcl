@@ -185,8 +185,9 @@ run "repository_topics_fit_github_and_name_the_community" {
     error_message = "GitHub allows at most 20 repository topics; the apply fails above that."
   }
   assert {
-    condition     = alltrue([for t in ["kanban", "lean", "lean-software-development"] : contains(github_repository.this.topics, t)])
-    error_message = "The topics must include kanban, lean and lean-software-development (CHB-186)."
+    # The human dropped `lean` for `software-garden` on 2026-12-06 (CHB-242): github.com/topics/lean is the Lean language.
+    condition     = alltrue([for t in ["kanban", "lean-software-development", "software-garden", "software-factory"] : contains(github_repository.this.topics, t)])
+    error_message = "The topics must include kanban, lean-software-development (CHB-186), software-garden and software-factory (CHB-242)."
   }
   assert {
     condition     = !anytrue([for t in ["codurance", "corporate-hotel-booking", "kata"] : contains(github_repository.this.topics, t)])
