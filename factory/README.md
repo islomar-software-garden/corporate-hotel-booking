@@ -215,7 +215,7 @@ A PR labelled `dependencies:auto-merge` should merge with nobody acting. `.githu
 
 The job uses the job token only and can write only to pull requests. GitHub Issues are off, so the report is a comment, not an issue.
 The SessionStart sweep reads the same list live and shows it as "resolve first".
-List it by hand, with no comment: `python3 -I factory/stuck_prs.py --repo islomar-software-garden/corporate-hotel-booking-software-factory --dry-run`.
+List it by hand, with no comment: `python3 -I factory/stuck_prs.py --repo islomar-software-garden/corporate-hotel-booking --dry-run`.
 Tests: `factory/tests/test_stuck_prs.py`, `factory/tests/test_validating_sweep.py`.
 
 ### Cleaning up after finished PRs
