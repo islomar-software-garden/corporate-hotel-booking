@@ -65,6 +65,7 @@ OLD_REPOSITORY_NAME = "corporate-hotel-booking-software-factory"
 REPOSITORY = f"islomar-software-garden/{OLD_REPOSITORY_NAME}"
 NEW_REPOSITORY = "islomar-software-garden/corporate-hotel-booking"
 # Its numeric ID survives a rename and a transfer. The token is scoped by it, not by name (CHB-242).
+# Check it with `gh api repositories/1447565814 --jq .full_name`: it prints this repository's name.
 REPOSITORY_ID = 1447565814
 # The App installation is looked up under each name in turn (CHB-218): the new name first. CHB-223 drops the personal name.
 REPOSITORY_CANDIDATES = (NEW_REPOSITORY, REPOSITORY, f"islomar/{OLD_REPOSITORY_NAME}")

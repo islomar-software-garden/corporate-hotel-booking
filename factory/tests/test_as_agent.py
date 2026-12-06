@@ -272,19 +272,17 @@ class InstallationTokenTest(unittest.TestCase):
 
     NEW, OLD, PERSONAL = REPOSITORY_CANDIDATES
 
-    def test_the_renamed_repository_is_tried_first_then_the_old_names(self) -> None:
-        self.assertEqual(
-            REPOSITORY_CANDIDATES,
-            (
-                "islomar-software-garden/corporate-hotel-booking",
-                "islomar-software-garden/corporate-hotel-booking-software-factory",
-                "islomar/corporate-hotel-booking-software-factory",
-            ),
-        )
-
     def _token(self, api: Any) -> str:
         with mock.patch.object(as_agent, "_sign", lambda signing_input, key: "jwt"):
             return installation_token("Iv23client", b"key", api=api)
+
+    def test_the_renamed_repository_is_queried_first_and_a_404_falls_back_to_the_current_name(self) -> None:
+        new = "/repos/islomar-software-garden/corporate-hotel-booking/installation"
+        current = "/repos/islomar-software-garden/corporate-hotel-booking-software-factory/installation"
+        api = _api({new: _http_error(404), current: {"id": 7}, "/app/installations/7/access_tokens": {"token": "ghs_x"}})
+
+        self.assertEqual(self._token(api), "ghs_x")
+        self.assertEqual([path for _, path, _ in api.calls], [new, current, "/app/installations/7/access_tokens"])
 
     def test_a_404_on_the_first_name_tries_the_next(self) -> None:
         api = _api(
