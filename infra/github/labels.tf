@@ -13,12 +13,12 @@ locals {
 import {
   for_each = local.labels
   to       = github_issue_label.this[each.key]
-  id       = "${local.repository}:${each.key}"
+  id       = "${local.old_repository}:${each.key}"
 }
 
 resource "github_issue_label" "this" {
   for_each    = local.labels
-  repository  = github_repository.this.name
+  repository  = local.old_repository
   name        = each.key
   color       = each.value.color
   description = each.value.description
@@ -28,7 +28,7 @@ resource "github_issue_label" "this" {
 # GitHub runs no `pull_request` workflow on such a PR; the SessionStart sweep lists it.
 # New label: nothing to import.
 resource "github_issue_label" "needs_rebase" {
-  repository  = github_repository.this.name
+  repository  = local.old_repository
   name        = "needs-rebase"
   color       = "e99695"
   description = "Agent PR with a merge conflict with main; the agent resolves it in a session"
@@ -37,7 +37,7 @@ resource "github_issue_label" "needs_rebase" {
 # CHB-<n> in commits, pull requests and comments links to the Jira ticket (CHB-110).
 # The other direction, Jira showing commits, is CHB-130.
 resource "github_repository_autolink_reference" "jira" {
-  repository          = github_repository.this.name
+  repository          = local.old_repository
   key_prefix          = "CHB-"
   target_url_template = "https://islomar.atlassian.net/browse/CHB-<num>"
   is_alphanumeric     = false

@@ -5,11 +5,11 @@
 # A new third-party action needs a line here first, or its workflow fails at "Set up job".
 import {
   to = github_actions_repository_permissions.this
-  id = local.repository
+  id = local.old_repository
 }
 
 resource "github_actions_repository_permissions" "this" {
-  repository           = github_repository.this.name
+  repository           = local.old_repository
   enabled              = true
   allowed_actions      = "selected"
   sha_pinning_required = true
@@ -32,11 +32,11 @@ resource "github_actions_repository_permissions" "this" {
 # Both are true today; managing them stops a silent change (CHB-86 relies on them).
 import {
   to = github_workflow_repository_permissions.this
-  id = local.repository
+  id = local.old_repository
 }
 
 resource "github_workflow_repository_permissions" "this" {
-  repository                       = github_repository.this.name
+  repository                       = local.old_repository
   default_workflow_permissions     = "read"
   can_approve_pull_request_reviews = false
 }
