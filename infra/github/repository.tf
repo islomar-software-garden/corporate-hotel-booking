@@ -22,12 +22,13 @@ import {
 
 resource "github_repository" "this" {
   name         = local.repository
-  description  = "Codurance Corporate Hotel Booking kata built by an AI-agent software factory: outside-in TDD, trunk-based development, continuous delivery. Practices from eferro and the 540 talk."
+  description  = "Codurance Corporate Hotel Booking kata built by an AI-agent software garden: outside-in TDD, trunk-based development, continuous delivery. Practices from eferro and the 540 talk."
   homepage_url = local.variables.APP_URL
   visibility   = "public"
 
   # GitHub allows 20 topics at most.
   topics = [
+    "software-garden",
     "software-factory",
     "ai-agents",
     "agentic-coding",
@@ -40,7 +41,6 @@ resource "github_repository" "this" {
     "continuous-delivery",
     "trunk-based-development",
     "kanban",
-    "lean",
     "lean-software-development",
     "fastapi",
     "react",
