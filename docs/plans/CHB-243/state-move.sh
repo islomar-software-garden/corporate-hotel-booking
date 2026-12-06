@@ -15,6 +15,7 @@
 set -euo pipefail
 
 DRY_RUN="${DRY_RUN:-1}"
+case "$DRY_RUN" in 0 | 1) ;; *) echo "DRY_RUN must be 0 or 1, not $DRY_RUN"; exit 2 ;; esac
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 TF_DIR="$REPO_DIR/infra/github"
 BACKUP="$HOME/chb-github-tfstate.pre-CHB-243.$(date +%Y%m%d-%H%M%S).json"
@@ -62,18 +63,20 @@ echo "== 4. Backup of the state"
 umask 077
 terraform -chdir="$TF_DIR" state pull >"$BACKUP"
 echo "  ok      $BACKUP ($(wc -c <"$BACKUP") bytes)"
+echo "  Roll back at any point before infra-apply: terraform -chdir=$TF_DIR state push -force $BACKUP"
+trap 'echo "FAILED. Roll back: terraform -chdir=$TF_DIR state push -force $BACKUP"' ERR
 
 echo "== 5. Remove from the state (GitHub is not touched)"
 for a in "${ADDRESSES[@]}"; do
-  if [ "$DRY_RUN" = "1" ]; then
-    terraform -chdir="$TF_DIR" state rm -dry-run "$a"
-  else
+  if [ "$DRY_RUN" = "0" ]; then
     terraform -chdir="$TF_DIR" state rm "$a"
+  else
+    terraform -chdir="$TF_DIR" state rm -dry-run "$a"
   fi
 done
 
 echo "== 6. Next"
-if [ "$DRY_RUN" = "1" ]; then
+if [ "$DRY_RUN" != "0" ]; then
   echo "  Dry run: the state is unchanged. If the list above shows the 8 addresses, run again with DRY_RUN=0."
 else
   echo "  Run: make -C $REPO_DIR infra-plan"
