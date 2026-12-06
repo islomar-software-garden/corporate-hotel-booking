@@ -25,6 +25,9 @@ run() {
 
 echo "== 1. Preconditions (DRY_RUN=$DRY_RUN)"
 [ -d "$OLD/.git" ] || { echo "MISSING $OLD/.git"; exit 2; }
+# git prints resolved paths: resolve symlinks in $HOME so the comparisons below match them.
+OLD="$(cd "$OLD" && pwd -P)"
+NEW="$(dirname "$OLD")/corporate-hotel-booking"
 [ ! -e "$NEW" ] || { echo "$NEW already exists: nothing is moved"; exit 2; }
 [ -z "$(git -C "$OLD" status --porcelain)" ] || { echo "$OLD has uncommitted changes: commit or stash them first"; exit 2; }
 # A Claude Code process whose working folder is inside the old folder breaks when the folder moves.
@@ -51,8 +54,8 @@ for w in "${LISTED[@]}"; do
 done
 
 echo "== 3. Sandbox volumes of the old path"
-# .devcontainer/run hashes the git top-level path, which resolves symlinks in $HOME.
-hash="$(printf '%s' "$(git -C "$OLD" rev-parse --show-toplevel)" | sha256sum | cut -c1-12)"
+# .devcontainer/run hashes the git top-level path: the resolved OLD.
+hash="$(printf '%s' "$OLD" | sha256sum | cut -c1-12)"
 VOLUMES=()
 for v in "chb-sandbox-nm-$hash" "chb-sandbox-nm-ts-$hash"; do
   if docker volume inspect "$v" >/dev/null 2>&1; then
