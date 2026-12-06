@@ -12,7 +12,7 @@ import deny_agent_memory_writes as hook
 
 ROOT = Path(__file__).resolve().parents[2]
 HOME = "/home/u"
-MEMORY = f"{HOME}/.claude/projects/-home-u-workspace-corporate-hotel-booking-software-factory/memory"
+MEMORY = f"{HOME}/.claude/projects/-home-u-workspace-corporate-hotel-booking/memory"
 
 DENIED = [
     f"{MEMORY}/MEMORY.md",
@@ -25,8 +25,8 @@ DENIED = [
 ]
 
 ALLOWED = [
-    "/home/u/workspace/corporate-hotel-booking-software-factory/docs/knowledge/x.md",
-    "/home/u/workspace/corporate-hotel-booking-software-factory/memory/x.md",
+    "/home/u/workspace/corporate-hotel-booking/docs/knowledge/x.md",
+    "/home/u/workspace/corporate-hotel-booking/memory/x.md",
     f"{HOME}/.claude/projects/p/session.jsonl",
     f"{HOME}/.claude/projects/p/memory-notes.md",
     f"{HOME}/.claude/settings.json",
