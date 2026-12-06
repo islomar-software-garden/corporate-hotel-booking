@@ -270,7 +270,7 @@ def _api(answers: dict[str, object]) -> Any:
 class InstallationTokenTest(unittest.TestCase):
     """CHB-218: the App installation is found under the first name that answers. CHB-243: the renamed repository comes first."""
 
-    NEW, OLD = REPOSITORY_CANDIDATES
+    NEW, PERSONAL = REPOSITORY_CANDIDATES
 
     def _token(self, api: Any) -> str:
         with mock.patch.object(as_agent, "_sign", lambda signing_input, key: "jwt"):
@@ -282,23 +282,11 @@ class InstallationTokenTest(unittest.TestCase):
         api = _api({new: _http_error(404), personal: {"id": 7}, "/app/installations/7/access_tokens": {"token": "ghs_x"}})
 
         self.assertEqual(self._token(api), "ghs_x")
-        self.assertEqual([path for _, path, _ in api.calls], [new, personal, "/app/installations/7/access_tokens"])
-
-    def test_a_404_on_the_first_name_tries_the_next(self) -> None:
-        api = _api(
-            {
-                f"/repos/{self.NEW}/installation": _http_error(404),
-                f"/repos/{self.OLD}/installation": {"id": 7},
-                "/app/installations/7/access_tokens": {"token": "ghs_x"},
-            }
-        )
-
-        self.assertEqual(self._token(api), "ghs_x")
         self.assertEqual(
             api.calls,
             [
-                ("GET", f"/repos/{self.NEW}/installation", None),
-                ("GET", f"/repos/{self.OLD}/installation", None),
+                ("GET", new, None),
+                ("GET", personal, None),
                 ("POST", "/app/installations/7/access_tokens", {"repository_ids": [1447565814]}),
             ],
         )

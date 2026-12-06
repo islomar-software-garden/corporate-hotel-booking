@@ -64,10 +64,12 @@ terraform -chdir="$TF_DIR" state pull >"$BACKUP"
 echo "  ok      $BACKUP ($(wc -c <"$BACKUP") bytes)"
 
 echo "== 5. Remove from the state (GitHub is not touched)"
-flag=()
-[ "$DRY_RUN" = "1" ] && flag=(-dry-run)
 for a in "${ADDRESSES[@]}"; do
-  terraform -chdir="$TF_DIR" state rm "${flag[@]}" "$a"
+  if [ "$DRY_RUN" = "1" ]; then
+    terraform -chdir="$TF_DIR" state rm -dry-run "$a"
+  else
+    terraform -chdir="$TF_DIR" state rm "$a"
+  fi
 done
 
 echo "== 6. Next"
