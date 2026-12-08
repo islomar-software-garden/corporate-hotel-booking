@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from plan_summary import MARKER, StateError, error_lines, failure_comment, main, state_variables, summarize
+from plan_summary import MARKER, RESOURCE_DESCRIPTIONS, StateError, error_lines, failure_comment, main, state_variables, summarize
 
 ROOT = Path(__file__).resolve().parents[2]
 CANARY = "canary-value-9f3a"
@@ -108,6 +108,114 @@ class SummarizeTest(unittest.TestCase):
         self.assertIn("150 to add", text)
         self.assertIn("50 more", text)
         self.assertNotIn("a.r149", text)
+
+
+class PlainWordsTest(unittest.TestCase):
+    """CHB-248: the comment explains itself to a reader who does not know Terraform."""
+
+    def setUp(self):
+        self.text = summarize(PLAN, sha="abc1234", run_url="https://example.invalid/run/1")
+
+    def test_opens_with_a_plain_summary_of_the_counts(self):
+        self.assertIn("would create 2 new things, edit 1 existing thing, replace 1 thing (delete and create again) and delete 1 thing in Google Cloud", self.text)
+
+    def test_says_nothing_changes_before_the_human_applies(self):
+        self.assertIn("Nothing changes in Google Cloud until the human applies it", self.text)
+        self.assertIn(
+            "`make -C ~/workspace/corporate-hotel-booking infra-plan`, "
+            "then `make -C ~/workspace/corporate-hotel-booking infra-apply`",
+            self.text,
+        )
+
+    def test_the_summary_comes_before_the_table(self):
+        self.assertLess(self.text.index("In plain words"), self.text.index("| Resource |"))
+
+    def test_a_single_update_reads_naturally(self):
+        text = summarize(
+            {"resource_changes": [change("google_iam_workload_identity_pool_provider.github_pr", "update")]},
+            sha="s",
+            run_url="u",
+        )
+        self.assertIn("would edit 1 existing thing in Google Cloud. Nothing is created or deleted.", text)
+        self.assertIn(
+            "| `google_iam_workload_identity_pool_provider.github_pr` | update | "
+            "The rule that decides which GitHub workflows may log in to Google Cloud. "
+            "Edited in place: it is not deleted, but what it does may change at once. |",
+            text,
+        )
+
+    def test_each_row_says_what_the_resource_is_and_what_happens_to_it(self):
+        self.assertIn("A robot account that a workflow or the app acts as. Created new. |", self.text)
+        self.assertIn("A running app (a Cloud Run service). Edited in place: it is not deleted", self.text)
+
+    def test_a_delete_and_a_replace_are_in_bold(self):
+        self.assertIn("**Deleted.**", self.text)
+        self.assertIn("**Deleted, then created again.**", self.text)
+
+    def test_a_destroy_gets_a_bold_warning_that_names_the_loss(self):
+        self.assertIn("**Warning: 2 things would be deleted.", self.text)
+
+    def test_a_destroy_says_infra_plan_asks_for_allow_destroy(self):
+        self.assertIn("names the `ALLOW_DESTROY=...` value to add", self.text)
+
+    def test_a_destroy_has_one_warning_only(self):
+        self.assertEqual(self.text.count("behind `main`"), 1)
+        self.assertEqual(self.text.count("Warning"), 1)
+
+    def test_create_and_update_without_a_delete(self):
+        plan = {"resource_changes": [change("google_service_account.a", "create"), change("google_project_service.b", "update")]}
+        text = summarize(plan, sha="s", run_url="u")
+        self.assertIn("would create 1 new thing and edit 1 existing thing in Google Cloud.", text)
+        self.assertNotIn("Nothing is created or deleted", text)
+        self.assertNotIn("Warning", text)
+
+    def test_a_replace_alone_creates_deletes_and_warns(self):
+        text = summarize({"resource_changes": [change("google_storage_bucket.s", "delete", "create")]}, sha="s", run_url="u")
+        self.assertIn("would replace 1 thing (delete and create again) in Google Cloud.", text)
+        self.assertIn("**Warning: 1 thing would be deleted. Whatever it holds or allows is lost.**", text)
+
+    def test_unexplained_actions_do_not_read_as_no_change(self):
+        text = summarize({"resource_changes": [change("a.b", "forget")]}, sha="s", run_url="u")
+        self.assertNotIn("changes nothing", text)
+        self.assertIn("1 thing has an action this comment cannot explain", text)
+
+    def test_an_unexplained_action_next_to_an_update_is_named(self):
+        plan = {"resource_changes": [change("google_project_service.b", "update"), change("a.b", "forget")]}
+        text = summarize(plan, sha="s", run_url="u")
+        self.assertIn("would edit 1 existing thing in Google Cloud.", text)
+        self.assertIn("1 thing has an action this comment cannot explain", text)
+        self.assertNotIn("Nothing is created or deleted", text)
+        self.assertIn("| `a.b` | forget | No plain-words description yet for `a`. Terraform action `forget`. |", text)
+
+    def test_a_plan_without_a_destroy_has_no_warning(self):
+        text = summarize({"resource_changes": [change("google_service_account.a", "create")]}, sha="s", run_url="u")
+        self.assertNotIn("Warning", text)
+
+    def test_an_unknown_type_says_it_has_no_description(self):
+        text = summarize({"resource_changes": [change("google_new_thing.x", "create")]}, sha="s", run_url="u")
+        self.assertIn("No plain-words description yet for `google_new_thing`. Created new.", text)
+
+    def test_an_action_cannot_break_the_markdown_table(self):
+        text = summarize({"resource_changes": [change("a.b", "evil|act`")]}, sha="s", run_url="u")
+        self.assertNotIn("evil|", text)
+        self.assertNotIn("act`", text)
+
+    def test_a_type_cannot_break_the_markdown_table(self):
+        item = change("x.y", "create")
+        item["type"] = "evil|type`"
+        text = summarize({"resource_changes": [item]}, sha="s", run_url="u")
+        self.assertNotIn("evil|", text)
+
+    def test_every_resource_type_in_infra_gcp_has_a_description(self):
+        types = set()
+        for path in (ROOT / "infra" / "gcp").rglob("*.tf"):
+            types |= set(re.findall(r'^resource "([a-z0-9_]+)"', path.read_text(encoding="utf-8"), re.M))
+        self.assertTrue(types)
+        self.assertEqual(sorted(types - set(RESOURCE_DESCRIPTIONS)), [])
+
+    def test_a_plan_without_changes_says_so_in_plain_words(self):
+        text = summarize({}, sha="s", run_url="u")
+        self.assertIn("this PR changes nothing in Google Cloud.", text)
 
 
 class FailureCommentTest(unittest.TestCase):
