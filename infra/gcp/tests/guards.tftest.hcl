@@ -250,7 +250,7 @@ run "applier_with_owner_fails_the_plan" {
     applier_project_roles = [
       "roles/artifactregistry.admin", "roles/iam.serviceAccountAdmin", "roles/iam.serviceAccountUser",
       "roles/iam.workloadIdentityPoolAdmin", "roles/monitoring.admin", "roles/resourcemanager.projectIamAdmin",
-      "roles/run.admin", "roles/serviceusage.serviceUsageAdmin", "roles/owner",
+      "roles/run.admin", "roles/serviceusage.serviceUsageAdmin", "roles/viewer", "roles/owner",
     ]
   }
 
@@ -316,7 +316,7 @@ run "applier_with_storage_admin_on_the_project_fails_the_plan" {
     applier_project_roles = [
       "roles/artifactregistry.admin", "roles/iam.serviceAccountAdmin", "roles/iam.serviceAccountUser",
       "roles/iam.workloadIdentityPoolAdmin", "roles/monitoring.admin", "roles/resourcemanager.projectIamAdmin",
-      "roles/run.admin", "roles/serviceusage.serviceUsageAdmin", "roles/storage.admin",
+      "roles/run.admin", "roles/serviceusage.serviceUsageAdmin", "roles/viewer", "roles/storage.admin",
     ]
     applier_state_roles = []
   }

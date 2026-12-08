@@ -32,6 +32,8 @@ locals {
     "roles/resourcemanager.projectIamAdmin",
     "roles/run.admin",
     "roles/serviceusage.serviceUsageAdmin",
+    # Read-only. The plan refreshes every resource, the budget included; the planner reads it with this role.
+    "roles/viewer",
   ])
   applier_state_role_list = toset(["roles/storage.admin"])
   applier_project_roles = toset([for b in google_project_iam_member.applier : b.role])
@@ -59,7 +61,7 @@ resource "terraform_data" "guards" {
     }
     precondition {
       condition     = local.applier_project_roles == local.applier_project_role_list && local.applier_state_roles == local.applier_state_role_list
-      error_message = "The applier's roles must be exactly, on the project: ${join(", ", sort(local.applier_project_role_list))}; on the state bucket: roles/storage.admin (CHB-251)."
+      error_message = "The applier's roles must be exactly, on the project: ${join(", ", sort(local.applier_project_role_list))}; on the state bucket: ${join(", ", sort(local.applier_state_role_list))} (CHB-251)."
     }
     precondition {
       condition     = google_iam_workload_identity_pool_provider.github_apply.attribute_condition == local.applier_attribute_condition

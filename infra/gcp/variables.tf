@@ -82,7 +82,7 @@ variable "planner_pool_id" {
 }
 
 variable "applier_project_roles" {
-  description = "Project roles of the infra applier (CHB-251). guards.tf requires exactly local.applier_role_list."
+  description = "Project roles of the infra applier (CHB-251). guards.tf requires exactly local.applier_project_role_list."
   type        = set(string)
   default = [
     "roles/artifactregistry.admin",
@@ -93,6 +93,7 @@ variable "applier_project_roles" {
     "roles/resourcemanager.projectIamAdmin",
     "roles/run.admin",
     "roles/serviceusage.serviceUsageAdmin",
+    "roles/viewer",
   ]
 }
 

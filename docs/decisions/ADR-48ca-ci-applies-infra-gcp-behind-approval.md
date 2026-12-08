@@ -36,7 +36,7 @@ The human and the agent agreed this design on 2026-12-08, in a question-and-answ
   - It has a Workload Identity pool of its own, `github-apply`. The condition is the repository ID, `refs/heads/main` and `assertion.environment=='infra-apply'`.
     A binding in the `github` pool would let every workflow on `main` log in as the applier, because the deployer's provider admits any run on `main`.
   - Its roles are exactly the ones the `infra/gcp` resources need, and never `roles/owner` or `roles/editor`. `infra/gcp/guards.tf` pins the list and the condition.
-  - It has no role on the billing account. A change of `google_billing_budget` stays a local apply by the human.
+  - It has no role on the billing account. It reads the budget with `roles/viewer` on the project, as the planner does, and a change of `google_billing_budget` stays a local apply by the human.
 - The flow (CHB-252):
   1. A job with no approval plans `main` read-only as the planner.
      It writes the plain-words summary (`scripts/plan_summary.py`) to the run summary and as a comment on the merged PR.
