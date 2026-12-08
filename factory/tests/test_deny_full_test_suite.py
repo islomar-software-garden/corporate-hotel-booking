@@ -63,6 +63,9 @@ DENIED = [
     ".devcontainer/run make test-backend",
     "make -C /repo test-frontend",
     "make test-backend FILE=",
+    "make test-backend FILE=.",
+    "make test-frontend FILE=./",
+    "make test test-backend",
 ]
 
 ALLOWED = [

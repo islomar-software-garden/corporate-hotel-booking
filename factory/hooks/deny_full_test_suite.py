@@ -10,7 +10,8 @@ Denied, when nothing narrows the run:
   or ending in `.py`), `-k` or `--lf`; a marker (`-m`) does not narrow;
 - `vitest`, `npx vitest run`, `npm test`, `npm run test`: narrowed by a file filter, `-t` or `--changed`;
 - `python3 -m unittest` and `python3 -m unittest discover`: narrowed by `-s <dir>`, `-p <pattern>`,
-  `-k`, a start folder, a module or a file.
+  `-k`, a start folder, a module or a file;
+- `make test-backend`, `make test-backend-typescript`, `make test-frontend`: narrowed by `FILE=<path>`.
 A path of `.` and a vitest filter that is a number do not narrow. Redirections and launchers
 (`rtk`, `uv run`, `npx`, `cd x &&`) are stripped first.
 
@@ -136,7 +137,7 @@ def _make_full_package_suite(args: list[str]) -> bool:
             skip = True
         elif not arg.startswith("-"):
             words.append(arg)
-    narrowed = any(w.startswith("FILE=") and w != "FILE=" for w in words)
+    narrowed = any(w.startswith("FILE=") and w.split("=", 1)[1] not in ("", *WHOLE) for w in words)
     return not narrowed and any(w in PACKAGE_TEST_TARGETS for w in words)
 
 
