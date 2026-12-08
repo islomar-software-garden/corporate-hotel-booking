@@ -21,6 +21,8 @@ concurrency:
 env:
   REGION: ${{ vars.GCP_REGION }}
   IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/chb/app:${{ github.event.workflow_run.head_sha }}
+  # The TypeScript backend (CHB-229, ADR-8a8a): the `typescript` target of the same Dockerfile.
+  IMAGE_TYPESCRIPT: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/chb/app-typescript:${{ github.event.workflow_run.head_sha }}
 
 jobs:
   # CHB-173: `branches: [main]` matches the short name of the triggering ref, so a pushed tag named
@@ -98,6 +100,32 @@ jobs:
         run: |
           for i in $(seq 1 20); do
             version=$(curl -fsS "$URL/api/health" | jq -r .version) && [ "$version" = "$EXPECTED" ] && exit 0
+            sleep 3
+          done
+          echo "Expected version $EXPECTED, got '$version'"; exit 1
+      # CHB-229: the TypeScript service comes from the human's Terraform apply (infra/gcp/cloud_run.tf).
+      # Until it exists, this step skips it with a notice, so a merge before the apply stays green.
+      - name: Build, push and deploy the TypeScript backend
+        id: typescript
+        env:
+          APP_VERSION: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if ! gcloud run services describe chb-typescript --region "$REGION" --format='value(metadata.name)' > /dev/null 2>&1; then
+            echo "::notice::The Cloud Run service chb-typescript does not exist yet: the human's make infra-apply creates it (CHB-229). Skipped."
+            exit 0
+          fi
+          docker build --build-arg "APP_VERSION=$APP_VERSION" --target typescript -t "$IMAGE_TYPESCRIPT" .
+          docker push "$IMAGE_TYPESCRIPT"
+          gcloud run deploy chb-typescript --image "$IMAGE_TYPESCRIPT" --region "$REGION" --quiet
+          echo "url=$(gcloud run services describe chb-typescript --region "$REGION" --format='value(status.url)')" >> "$GITHUB_OUTPUT"
+      - name: Check the deployed TypeScript version
+        if: steps.typescript.outputs.url != ''
+        env:
+          TYPESCRIPT_URL: ${{ steps.typescript.outputs.url }}
+          EXPECTED: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          for i in $(seq 1 20); do
+            version=$(curl -fsS "$TYPESCRIPT_URL/api/health" | jq -r .version) && [ "$version" = "$EXPECTED" ] && exit 0
             sleep 3
           done
           echo "Expected version $EXPECTED, got '$version'"; exit 1

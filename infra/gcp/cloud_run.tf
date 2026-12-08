@@ -80,3 +80,83 @@ resource "google_cloud_run_v2_service" "chb" {
     ]
   }
 }
+
+# The TypeScript backend (CHB-229, ADR-8a8a): the same settings as `chb`, its own URL.
+# The same runtime identity (telemetry writers only), so the deployer needs no new role.
+# Terraform creates it with Cloud Run's public sample image; deploy.yml replaces the image on the
+# first push to main after the apply, and Terraform ignores the image from then on.
+resource "google_cloud_run_v2_service" "chb_typescript" {
+  name                 = "chb-typescript"
+  location             = var.region
+  ingress              = "INGRESS_TRAFFIC_ALL"
+  invoker_iam_disabled = true # public app: login happens inside the app (ADR-50e4)
+  deletion_protection  = true
+
+  scaling {
+    max_instance_count = 3
+  }
+
+  template {
+    service_account                  = google_service_account.runtime.email
+    max_instance_request_concurrency = 80
+    timeout                          = "300s"
+
+    # In-memory repositories and in-app rate limits: one instance (ADR-8a8a, ADR-d5e6).
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 1
+    }
+
+    containers {
+      image = "us-docker.pkg.dev/cloudrun/container/hello"
+
+      # No OTEL_EXPORTER_OTLP_ENDPOINT yet: the TypeScript exporter has no Google authentication
+      # (backend-typescript/src/telemetry.ts), so traces stay off. Logs go to Cloud Logging from stdout.
+      env {
+        name  = "GOOGLE_CLOUD_PROJECT"
+        value = var.project_id
+      }
+      env {
+        name  = "GOOGLE_CLOUD_REGION"
+        value = var.region
+      }
+
+      ports {
+        name           = "http1"
+        container_port = 8080
+      }
+
+      resources {
+        cpu_idle          = true
+        startup_cpu_boost = true
+        limits = {
+          cpu    = "1000m"
+          memory = "512Mi"
+        }
+      }
+
+      startup_probe {
+        failure_threshold = 1
+        period_seconds    = 240
+        timeout_seconds   = 240
+        tcp_socket {
+          port = 8080
+        }
+      }
+    }
+  }
+
+  traffic {
+    type    = "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST"
+    percent = 100
+  }
+
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes = [
+      client,
+      client_version,
+      template[0].containers[0].image,
+    ]
+  }
+}

@@ -13,7 +13,10 @@
 # TypeScript backend
 
 Fastify, Zod and OpenTelemetry. It answers like the Python backend in `backend/`. The decisions are in
-[ADR-8a8a](../docs/decisions/ADR-8a8a-two-backends-typescript-leads.md). It is not deployed yet.
+[ADR-8a8a](../docs/decisions/ADR-8a8a-two-backends-typescript-leads.md). It runs on Cloud Run as the service
+`chb-typescript`, next to the Python service `chb`, and serves the same frontend build (CHB-229).
+The image is the `typescript` target of the root `Dockerfile`; `.github/workflows/deploy.yml` deploys it.
+Traces are off in production until the exporter authenticates to Google (`src/telemetry.ts`).
 
 ## Commands
 
@@ -36,6 +39,7 @@ Run them from the repository root, in the sandbox container:
 | `TRUSTED_PROXY_HOPS`           | 1       | Proxies in front of the app that append to `X-Forwarded-For` |
 | `GOOGLE_CLOUD_PROJECT`         | none    | Links log lines to Cloud Trace                               |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`  | none    | Where traces go. Without it, telemetry is off                |
+| `STATIC_DIR`                   | none    | The frontend build to serve. Without it, only `/api` answers |
 
 ## Dependencies
 

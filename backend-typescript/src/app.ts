@@ -1,4 +1,4 @@
-/** Fastify application: the JSON API under /api. It answers like the Python backend (ADR-8a8a). */
+/** Fastify application: the JSON API under /api and, with a static folder, the frontend build. It answers like the Python backend (ADR-8a8a). */
 import {
   serializerCompiler,
   validatorCompiler,
@@ -10,6 +10,7 @@ import { z } from "zod";
 import { HttpStatus, isErrorStatus, isServerError, reasonPhrase } from "./http-status.ts";
 import { DEFAULT_LIMITS, limitWrites, type RequestLimits } from "./request-limits.ts";
 import { addSecurityHeaders } from "./security-headers.ts";
+import { serveStaticFiles } from "./static-files.ts";
 import { HEALTH_PATH, type Telemetry } from "./telemetry.ts";
 
 const Health = z.object({ status: z.string(), version: z.string() });
@@ -19,6 +20,8 @@ export interface AppOptions {
   limits?: RequestLimits;
   telemetry?: Telemetry | undefined;
   logger?: NonNullable<FastifyServerOptions["logger"]>;
+  /** The frontend build (STATIC_DIR). Without it, only the API answers. */
+  staticDir?: string | undefined;
 }
 
 export async function createApp({
@@ -26,6 +29,7 @@ export async function createApp({
   limits = DEFAULT_LIMITS,
   telemetry,
   logger = false,
+  staticDir,
 }: AppOptions = {}) {
   const app = Fastify({
     logger,
@@ -67,6 +71,7 @@ export async function createApp({
       version,
     }),
   );
+  if (staticDir !== undefined) await serveStaticFiles(app, staticDir);
 
   return app;
 }
