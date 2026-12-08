@@ -34,7 +34,18 @@ def resource_block(text: str, address: str) -> str:
 
 class DeployWorkflowTest(unittest.TestCase):
     def setUp(self):
-        self.deploy = job_block(DEPLOY.read_text(), "deploy")
+        text = DEPLOY.read_text()
+        self.python = job_block(text, "deploy")
+        self.deploy = job_block(text, "deploy-typescript")
+
+    def test_runs_in_its_own_job_after_the_gate_so_python_and_smoke_never_wait_on_it(self):
+        self.assertNotIn("typescript", self.python.lower())
+        self.assertRegex(self.deploy, r"(?m)^    needs: gate$")
+        self.assertNotRegex(self.deploy, r"(?m)^    environment:")
+        self.assertNotIn("deploy-typescript", job_block(DEPLOY.read_text(), "smoke"))
+
+    def test_logs_docker_in_to_the_registry_before_the_push(self):
+        self.assertLess(self.deploy.index("gcloud auth configure-docker"), self.deploy.index("docker push"))
 
     def test_builds_the_typescript_target_into_its_own_image(self):
         self.assertIn('--target typescript -t "$IMAGE_TYPESCRIPT"', self.deploy)
@@ -56,8 +67,8 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertIn('"$TYPESCRIPT_URL/api/health"', self.deploy)
 
     def test_the_python_deploy_is_unchanged(self):
-        self.assertIn('docker build --build-arg "APP_VERSION=$APP_VERSION" -t "$IMAGE" .', self.deploy)
-        self.assertIn('gcloud run deploy chb --image "$IMAGE"', self.deploy)
+        self.assertIn('docker build --build-arg "APP_VERSION=$APP_VERSION" -t "$IMAGE" .', self.python)
+        self.assertIn('gcloud run deploy chb --image "$IMAGE"', self.python)
 
 
 class DockerfileTest(unittest.TestCase):

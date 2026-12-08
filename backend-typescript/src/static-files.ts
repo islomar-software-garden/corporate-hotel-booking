@@ -6,6 +6,7 @@
  * index.html. Anything else falls through to the JSON 404. Paths under /api never reach here.
  * Hashed files under /assets/ are cached for a year; the rest is revalidated with Last-Modified.
  */
+import type { Stats } from "node:fs";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 
@@ -39,8 +40,13 @@ const HASHED_PREFIX = "/assets/";
 const ONE_YEAR_SECONDS = 31_536_000;
 const API_PREFIX = "/api/";
 
-/** The real path of a regular file inside `root` for this URL path, or undefined. */
-async function fileFor(root: string, urlPath: string): Promise<string | undefined> {
+interface Found {
+  path: string;
+  stats: Stats;
+}
+
+/** The real path and stats of a regular file inside `root` for this URL path, or undefined. */
+async function fileFor(root: string, urlPath: string): Promise<Found | undefined> {
   let decoded: string;
   try {
     decoded = decodeURIComponent(urlPath);
@@ -54,7 +60,8 @@ async function fileFor(root: string, urlPath: string): Promise<string | undefine
     if ((await stat(candidate)).isDirectory()) candidate = join(candidate, "index.html");
     const real = await realpath(candidate);
     if (!real.startsWith(root + sep)) return undefined;
-    return (await stat(real)).isFile() ? real : undefined;
+    const stats = await stat(real);
+    return stats.isFile() ? { path: real, stats } : undefined;
   } catch {
     return undefined;
   }
@@ -64,11 +71,11 @@ export async function serveStaticFiles(app: FastifyInstance, staticDir: string):
   const root = await realpath(staticDir);
   const handler = async (request: FastifyRequest, reply: FastifyReply) => {
     const urlPath = request.url.split("?", 1)[0] ?? "/";
-    const file = urlPath.startsWith(API_PREFIX) ? undefined : await fileFor(root, urlPath);
-    if (file === undefined) return reply.callNotFound();
-    const type = CONTENT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
+    const found = urlPath.startsWith(API_PREFIX) ? undefined : await fileFor(root, urlPath);
+    if (found === undefined) return reply.callNotFound();
+    const type = CONTENT_TYPES[extname(found.path).toLowerCase()] ?? "application/octet-stream";
     // Whole seconds: HTTP dates have no milliseconds.
-    const modified = new Date(Math.floor((await stat(file)).mtimeMs / 1000) * 1000);
+    const modified = new Date(Math.floor(found.stats.mtimeMs / 1000) * 1000);
     reply
       .type(type)
       .header("last-modified", modified.toUTCString())
@@ -81,7 +88,12 @@ export async function serveStaticFiles(app: FastifyInstance, staticDir: string):
     const since = Date.parse(request.headers["if-modified-since"] ?? "");
     if (!Number.isNaN(since) && modified.getTime() <= since)
       return reply.code(HttpStatus.NOT_MODIFIED).send();
-    return reply.send(await readFile(file));
+    try {
+      return reply.send(await readFile(found.path));
+    } catch {
+      // Gone between the check and the read (a redeploy of the folder): a 404, not a 500.
+      return reply.removeHeader("last-modified").removeHeader("cache-control").callNotFound();
+    }
   };
   app.get("/", handler);
   app.get("/*", handler);
