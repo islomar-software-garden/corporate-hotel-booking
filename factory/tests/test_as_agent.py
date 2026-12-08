@@ -270,38 +270,36 @@ def _api(answers: dict[str, object]) -> Any:
 class InstallationTokenTest(unittest.TestCase):
     """CHB-218, CHB-223: the App installation is looked up on the organization's repository only."""
 
-    NEW = REPOSITORY
-
     def _token(self, api: Any) -> str:
         with mock.patch.object(as_agent, "_sign", lambda signing_input, key: "jwt"):
             return installation_token("Iv23client", b"key", api=api)
 
     def test_the_installation_of_the_organization_repository_gives_the_token(self) -> None:
-        api = _api({f"/repos/{self.NEW}/installation": {"id": 9}, "/app/installations/9/access_tokens": {"token": "ghs_y"}})
+        api = _api({f"/repos/{REPOSITORY}/installation": {"id": 9}, "/app/installations/9/access_tokens": {"token": "ghs_y"}})
 
         self.assertEqual(self._token(api), "ghs_y")
-        self.assertEqual([path for _, path, _ in api.calls], [f"/repos/{self.NEW}/installation", "/app/installations/9/access_tokens"])
+        self.assertEqual([path for _, path, _ in api.calls], [f"/repos/{REPOSITORY}/installation", "/app/installations/9/access_tokens"])
 
     def test_the_token_is_scoped_by_repository_id_so_a_rename_does_not_break_it(self) -> None:
-        api = _api({f"/repos/{self.NEW}/installation": {"id": 9}, "/app/installations/9/access_tokens": {"token": "ghs_y"}})
+        api = _api({f"/repos/{REPOSITORY}/installation": {"id": 9}, "/app/installations/9/access_tokens": {"token": "ghs_y"}})
 
         self._token(api)
 
         self.assertEqual(api.calls[-1], ("POST", "/app/installations/9/access_tokens", {"repository_ids": [1447565814]}))
 
     def test_an_error_other_than_404_stops(self) -> None:
-        api = _api({f"/repos/{self.NEW}/installation": _http_error(401)})
+        api = _api({f"/repos/{REPOSITORY}/installation": _http_error(401)})
 
         with self.assertRaises(urllib.error.HTTPError):
             self._token(api)
         self.assertEqual(len(api.calls), 1)
 
     def test_a_404_on_the_repository_raises_no_installation_and_tries_nothing_else(self) -> None:
-        api = _api({f"/repos/{self.NEW}/installation": _http_error(404)})
+        api = _api({f"/repos/{REPOSITORY}/installation": _http_error(404)})
 
         with self.assertRaisesRegex(as_agent.NoInstallationError, "islomar-software-garden/corporate-hotel-booking"):
             self._token(api)
-        self.assertEqual([path for _, path, _ in api.calls], [f"/repos/{self.NEW}/installation"])
+        self.assertEqual([path for _, path, _ in api.calls], [f"/repos/{REPOSITORY}/installation"])
 
     def test_main_stops_with_guidance_when_no_installation_answers(self) -> None:
         error = as_agent.NoInstallationError("the App chb-factory-agent is not installed on a")
