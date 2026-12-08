@@ -79,8 +79,8 @@ run "all_guards_pass" {
     error_message = "The deployer's condition must trust the repository ID and main only."
   }
   assert {
-    condition     = google_iam_workload_identity_pool_provider.github_pr.attribute_condition == "assertion.repository_id=='1447565814' && assertion.event_name=='pull_request'"
-    error_message = "The planner's condition must trust the repository ID and pull_request only."
+    condition     = google_iam_workload_identity_pool_provider.github_pr.attribute_condition == "assertion.repository_id=='1447565814' && assertion.event_name=='pull_request' && assertion.environment=='terraform-plan'"
+    error_message = "The planner's condition must trust the repository ID, pull_request and the terraform-plan environment only (CHB-175)."
   }
   assert {
     condition     = google_service_account_iam_member.github_main_impersonates_deployer_by_id.member == "principalSet://iam.googleapis.com/projects/1027266991110/locations/global/workloadIdentityPools/github/attribute.repository_id/1447565814"
@@ -176,6 +176,27 @@ run "planner_condition_on_another_event_fails_the_plan" {
 
   variables {
     planner_event_name = "push"
+  }
+
+  expect_failures = [terraform_data.guards]
+}
+
+run "planner_condition_without_the_environment_fails_the_plan" {
+  command = plan
+
+  # CHB-175: without the environment, a workflow written on a branch gets the planner token with no approval.
+  variables {
+    planner_environment = ""
+  }
+
+  expect_failures = [terraform_data.guards]
+}
+
+run "planner_condition_on_another_environment_fails_the_plan" {
+  command = plan
+
+  variables {
+    planner_environment = "production"
   }
 
   expect_failures = [terraform_data.guards]

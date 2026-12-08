@@ -18,7 +18,7 @@ locals {
   # not the variable the providers read, so an override such as TF_VAR_github_repository_id fails this guard.
   trusted_repository_id        = "1447565814"
   deployer_attribute_condition = "assertion.repository_id=='${local.trusted_repository_id}' && assertion.ref=='refs/heads/main'"
-  planner_attribute_condition  = "assertion.repository_id=='${local.trusted_repository_id}' && assertion.event_name=='pull_request'"
+  planner_attribute_condition  = "assertion.repository_id=='${local.trusted_repository_id}' && assertion.event_name=='pull_request' && assertion.environment=='terraform-plan'"
 }
 
 resource "terraform_data" "guards" {

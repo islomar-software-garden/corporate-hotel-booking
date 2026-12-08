@@ -14,11 +14,13 @@ resource "google_iam_workload_identity_pool" "github_pr" {
   }
 }
 
-# Only `pull_request` runs of this repository. Runs from a fork get no OIDC token from GitHub.
+# Only `pull_request` runs of this repository, in the GitHub environment `terraform-plan` (CHB-175). The human approves each run of
+# that environment (infra/github/environments.tf), so a workflow written on a branch cannot read the state unseen.
+# Runs from a fork get no OIDC token from GitHub.
 resource "google_iam_workload_identity_pool_provider" "github_pr" {
   workload_identity_pool_id          = google_iam_workload_identity_pool.github_pr.workload_identity_pool_id
   workload_identity_pool_provider_id = "github-pr"
-  attribute_condition                = "assertion.repository_id=='${var.github_repository_id}' && assertion.event_name=='${var.planner_event_name}'"
+  attribute_condition                = "assertion.repository_id=='${var.github_repository_id}' && assertion.event_name=='${var.planner_event_name}' && assertion.environment=='${var.planner_environment}'"
   attribute_mapping = {
     "google.subject"          = "assertion.sub"
     "attribute.repository"    = "assertion.repository"

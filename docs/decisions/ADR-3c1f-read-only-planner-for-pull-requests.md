@@ -24,6 +24,11 @@
   It takes two pull requests. The first creates the environment. The second adds it to the planner's condition and to the plan job.
   The order matters: GitHub creates an environment that a workflow names and that does not exist, with no protection.
   Workflows from forks also need an approval for every external contributor (`infra/github/guards.tf`).
+- Amended 2026-12-08 (CHB-175, CHB-246): the second step became two pull requests, and the rule is in effect after the second one and the human's apply.
+  First, CHB-246 (#228) puts the plan job in the environment. It goes first, because a condition that requires the environment breaks every plan job outside it.
+  Second, CHB-175 adds `assertion.environment=='terraform-plan'` to the planner's condition (`infra/gcp/planner.tf`), pinned by `infra/gcp/guards.tf` and its guard tests.
+  The split exists because CHB-175 belongs to a product epic, and a product ticket does not edit `.github/` (CHB-30).
+  The planner's bindings name the repository ID, not the token's subject, so the subject that the environment changes does not matter.
 
 ## Context
 
