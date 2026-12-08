@@ -17,6 +17,12 @@
 # Trust: a pull request runs this file from its own branch, so the branch controls what runs with the
 # planner credential. That is the accepted cost of ADR-3c1f: the planner reads, and cannot change.
 # Forks get no OIDC token and are skipped.
+#
+# Approval (CHB-175, CHB-246): the job runs in the environment `terraform-plan` (infra/github/environments.tf),
+# so each run waits for the human's approval in the PR's Checks tab before it gets a token. The human sees
+# the branch's workflow before it reads the state. CHB-175 then makes the planner trust only tokens of
+# that environment (`assertion.environment`), so a workflow that skips it gets no planner token.
+# `plan` is not a required check: a run that waits does not block a merge.
 name: Terraform plan
 
 on:
@@ -40,6 +46,7 @@ env:
 jobs:
   plan:
     if: github.event.pull_request.head.repo.full_name == github.repository
+    environment: terraform-plan
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
