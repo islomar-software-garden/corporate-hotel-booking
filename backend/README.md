@@ -9,7 +9,7 @@
 
 # Backend
 
-FastAPI app in `src/chb`. Run the checks with `.devcontainer/run make check` from the repository root.
+FastAPI app in `src/chb`. Run the checks with `make check` from the repository root, and one test file with `make test-backend FILE=tests/test_health.py`.
 The root [README](../README.md) covers setup, observability and the sandbox container.
 
 ## Request limits

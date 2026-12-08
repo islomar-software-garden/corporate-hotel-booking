@@ -80,14 +80,15 @@ format: ## Format all code
 
 test: test-backend test-backend-typescript test-frontend test-scripts ## Run all the tests: both backends, frontend, scripts and factory (no lint, types or repository checks)
 
-test-backend: ## Run backend tests (no lint or types)
-	cd backend && uv run --locked pytest
+# FILE=<path> runs one test file, relative to the package folder (backend/, backend-typescript/, frontend/).
+test-backend: ## Run backend tests (no lint or types; FILE=tests/test_health.py runs one file)
+	cd backend && uv run --locked pytest $(FILE)
 
-test-backend-typescript: ## Run the TypeScript backend's tests (no lint or types)
-	cd backend-typescript && npm test
+test-backend-typescript: ## Run the TypeScript backend's tests (no lint or types; FILE=tests/health.test.ts runs one file)
+	cd backend-typescript && npm test$(if $(FILE), -- $(FILE))
 
-test-frontend: ## Run frontend tests (no lint or types)
-	cd frontend && npm test
+test-frontend: ## Run frontend tests (no lint or types; FILE=src/App.test.tsx runs one file)
+	cd frontend && npm test$(if $(FILE), -- $(FILE))
 
 test-scripts: ## Run the scripts and factory tests (no lint or types)
 	python3 -I -m unittest discover -s scripts/tests

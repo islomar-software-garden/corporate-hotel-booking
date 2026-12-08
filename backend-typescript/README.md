@@ -20,13 +20,15 @@ Traces are off in production until the exporter authenticates to Google (`src/te
 
 ## Commands
 
-Run them from the repository root, in the sandbox container:
+Run them from the repository root:
 
 ```sh
-.devcontainer/run make lint-backend-typescript
-.devcontainer/run make test-backend-typescript
-.devcontainer/run bash -c 'cd backend-typescript && npx vitest run tests/health.test.ts'
+make lint-backend-typescript
+make test-backend-typescript
+make test-backend-typescript FILE=tests/health.test.ts
 ```
+
+Agents run them in the sandbox container: see the root [README](../README.md), "Sandbox container".
 
 ## Settings
 
