@@ -1,13 +1,16 @@
 name: Deploy
 # For workflow_run triggers, GitHub lists main's HEAD at trigger time as the run's commit,
-# not the commit being deployed. The run name shows the deployed commit instead. CHB-80.
-run-name: Deploy ${{ github.event.workflow_run.head_sha }} (${{ github.event.workflow_run.display_title }})
+# not the commit being deployed. The run name shows the triggering run instead (CHB-80); after
+# "Infra apply" the gate deploys the head of main, which the gate job's summary names (CHB-253).
+run-name: Deploy after ${{ github.event.workflow_run.name }} ${{ github.event.workflow_run.head_sha }} (${{ github.event.workflow_run.display_title }})
 
 on:
   # zizmor flags workflow_run as dangerous. The deploy job runs only for successful CI runs
   # of `push` events on this repository's main branch, never for pull requests or forks.
   workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: [CI]
+    # CHB-253: also after a successful "Infra apply", so the code the gate held back ships right after
+    # the apply. Both are push runs on main; the gate checks which file ran.
+    workflows: [CI, Infra apply]
     types: [completed]
     branches: [main]
 
@@ -20,44 +23,68 @@ concurrency:
 
 env:
   REGION: ${{ vars.GCP_REGION }}
-  IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/chb/app:${{ github.event.workflow_run.head_sha }}
-  # The TypeScript backend (CHB-229, ADR-8a8a): the `typescript` target of the same Dockerfile.
-  IMAGE_TYPESCRIPT: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/chb/app-typescript:${{ github.event.workflow_run.head_sha }}
 
 jobs:
   # CHB-173: `branches: [main]` matches the short name of the triggering ref, so a pushed tag named
   # `main` passes it, and a CI run from such a tag can carry its own workflow named "CI".
-  # This job holds no credentials. It requires the real CI file and a commit on main, and every
-  # other job needs it to succeed. The check comes from main's copy, never from the deployed commit.
+  # This job holds no credentials. It requires the real CI or Infra apply file and a commit on main,
+  # and every other job needs it to succeed. The checks come from main's copy, never from the
+  # deployed commit. CHB-253 (ADR-48ca): it also fails when infra/gcp of the commit is not applied.
   gate:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      (github.event.workflow_run.path == '.github/workflows/ci.yml' ||
+      github.event.workflow_run.path == '.github/workflows/infra-apply.yml') &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
+      deployments: read # the latest successful infra-apply deployment
+      actions: read # CI of the head of main, and the Infra apply run to name
+    outputs:
+      # The commit every other job deploys; empty when there is nothing to deploy.
+      sha: ${{ steps.target.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/heads/main
           persist-credentials: false
           fetch-depth: 0 # the ancestor check needs main's history
-      - name: The commit is on main
+      - name: The commit to deploy
+        id: target
         env:
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TRIGGER_PATH: ${{ github.event.workflow_run.path }}
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+          script="$RUNNER_TEMP/deploy_gate.py"
+          git show refs/remotes/origin/main:scripts/deploy_gate.py > "$script"
+          python3 -I "$script" target --repo "$REPO" --trigger-path "$TRIGGER_PATH" --trigger-sha "$TRIGGER_SHA" --main-ref refs/remotes/origin/main >> "$GITHUB_OUTPUT"
+      - name: The commit is on main
+        if: steps.target.outputs.sha != ''
+        env:
+          HEAD_SHA: ${{ steps.target.outputs.sha }}
+        run: |
           git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || git fetch --no-tags origin "$HEAD_SHA" || true
           script="$RUNNER_TEMP/check_deploy_commit.py"
           git show refs/remotes/origin/main:scripts/check_deploy_commit.py > "$script"
           python3 -I "$script" --repo . --sha "$HEAD_SHA" --main-ref refs/remotes/origin/main
+      - name: Infra of the commit is applied
+        if: steps.target.outputs.sha != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ steps.target.outputs.sha }}
+        shell: bash # -o pipefail: the gate's exit code survives the `| tee`
+        run: python3 -I "$RUNNER_TEMP/deploy_gate.py" check --repo "$REPO" --sha "$SHA" | tee -a "$GITHUB_STEP_SUMMARY"
 
   deploy:
     needs: gate
-    if: needs.gate.result == 'success'
+    if: needs.gate.result == 'success' && needs.gate.outputs.sha != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -70,12 +97,14 @@ jobs:
     outputs:
       started: ${{ steps.started.outputs.at }}
       finished: ${{ steps.finished.outputs.at }}
+    env:
+      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/chb/app:${{ needs.gate.outputs.sha }}
     steps:
       - id: started
         run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
@@ -84,7 +113,7 @@ jobs:
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
       - name: Build and push the image
         env:
-          APP_VERSION: ${{ github.event.workflow_run.head_sha }}
+          APP_VERSION: ${{ needs.gate.outputs.sha }}
         run: |
           gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
           docker build --build-arg "APP_VERSION=$APP_VERSION" -t "$IMAGE" .
@@ -96,7 +125,7 @@ jobs:
       - name: Check the deployed version
         env:
           URL: ${{ steps.url.outputs.url }}
-          EXPECTED: ${{ github.event.workflow_run.head_sha }}
+          EXPECTED: ${{ needs.gate.outputs.sha }}
         run: |
           for i in $(seq 1 20); do
             version=$(curl -fsS "$URL/api/health" | jq -r .version) && [ "$version" = "$EXPECTED" ] && exit 0
@@ -113,7 +142,7 @@ jobs:
   # job skips it with a notice, so a merge before the apply stays green.
   deploy-typescript:
     needs: gate
-    if: needs.gate.result == 'success'
+    if: needs.gate.result == 'success' && needs.gate.outputs.sha != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -124,10 +153,13 @@ jobs:
     environment:
       name: production
       url: ${{ steps.typescript.outputs.url }}
+    env:
+      # The TypeScript backend (CHB-229, ADR-8a8a): the `typescript` target of the same Dockerfile.
+      IMAGE_TYPESCRIPT: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/chb/app-typescript:${{ needs.gate.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
@@ -137,7 +169,7 @@ jobs:
       - name: Build, push and deploy the TypeScript backend
         id: typescript
         env:
-          APP_VERSION: ${{ github.event.workflow_run.head_sha }}
+          APP_VERSION: ${{ needs.gate.outputs.sha }}
         run: |
           # `list` exits 0 with no output when the service is missing, and fails on any other error,
           # so a permission or API error turns the deploy red instead of skipping it.
@@ -155,7 +187,7 @@ jobs:
         if: steps.typescript.outputs.url != ''
         env:
           TYPESCRIPT_URL: ${{ steps.typescript.outputs.url }}
-          EXPECTED: ${{ github.event.workflow_run.head_sha }}
+          EXPECTED: ${{ needs.gate.outputs.sha }}
         run: |
           for i in $(seq 1 20); do
             version=$(curl -fsS "$TYPESCRIPT_URL/api/health" | jq -r .version) && [ "$version" = "$EXPECTED" ] && exit 0
@@ -165,7 +197,7 @@ jobs:
 
   smoke:
     needs: [gate, deploy]
-    if: needs.gate.result == 'success'
+    if: needs.gate.result == 'success' && needs.gate.outputs.sha != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Browsers and their system packages ship in the image: no apt mirror on the critical path.
@@ -177,7 +209,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
       - run: npm ci
         working-directory: e2e
@@ -194,7 +226,7 @@ jobs:
   record:
     needs: [gate, deploy, smoke]
     # Runs after a failed deploy too, but never when the gate refused: it gets deployer credentials.
-    if: ${{ always() && needs.gate.result == 'success' && needs.deploy.result != 'skipped' }}
+    if: ${{ always() && needs.gate.result == 'success' && needs.gate.outputs.sha != '' && needs.deploy.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true
@@ -206,7 +238,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         continue-on-error: true
@@ -219,7 +251,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
+          COMMIT_SHA: ${{ needs.gate.outputs.sha }}
           DEPLOY_START: ${{ needs.deploy.outputs.started }}
           DEPLOY_END: ${{ needs.deploy.outputs.finished }}
           DEPLOY_RESULT: ${{ needs.deploy.result }}

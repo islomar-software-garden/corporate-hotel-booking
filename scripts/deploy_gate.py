@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""The deploy gate: a deploy waits until infra/gcp of its commit is applied (CHB-253, ADR-48ca).
+
+`.github/workflows/deploy.yml` runs this from main's copy, in its `gate` job, which holds no
+credentials. Subcommands:
+
+    target --trigger-path P --trigger-sha S --main-ref REF --repo OWNER/NAME --repo-dir DIR
+        print `sha=<commit>` for $GITHUB_OUTPUT: the commit to deploy, or `sha=` for none.
+        After CI on a push: that CI run's commit. After a successful "Infra apply": the head of
+        main, when CI passed on it; otherwise none, because that commit's own CI run deploys it.
+    check --sha S --repo OWNER/NAME --repo-dir DIR
+        exit 0 when infra/gcp at S equals infra/gcp at the commit of the latest successful
+        `infra-apply` deployment; else exit 1 and name the missing apply.
+
+`main` is one line of commits. A commit with no infra change carries the app code of the commits
+before it, so it also waits for an earlier infra change that is not applied yet.
+The script has no import outside the standard library: the workflow copies it alone from main.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from collections.abc import Callable
+from typing import Any
+
+CI_PATH = ".github/workflows/ci.yml"
+INFRA_APPLY_PATH = ".github/workflows/infra-apply.yml"
+ENVIRONMENT = "infra-apply"
+INFRA = "infra/gcp"
+# Enough history to find the latest successful apply behind failed, waiting and superseded ones.
+MAX_DEPLOYMENTS = 100
+
+Gh = Callable[[str], Any]
+
+
+def gh_api(path: str) -> Any:
+    out = subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True, timeout=60).stdout  # noqa: S603,S607
+    return json.loads(out)
+
+
+def git(repo_dir: str, *args: str) -> str:
+    return subprocess.run(["git", "-C", repo_dir, *args], check=True, capture_output=True, text=True, timeout=60).stdout.strip()  # noqa: S603,S607
+
+
+def short(sha: str) -> str:
+    return sha[:7]
+
+
+def latest_applied(deployments: list[dict[str, Any]], statuses_of: Callable[[int], list[dict[str, Any]]]) -> str | None:
+    """The commit of the newest deployment whose last status is `success`.
+
+    GitHub documents no order for either list, so both are sorted here: deployments by creation
+    time, statuses by id. A superseded apply fails its run, so its last status is `failure`.
+    """
+    for item in sorted(deployments, key=lambda d: (d.get("created_at") or "", d["id"]), reverse=True):
+        statuses = statuses_of(item["id"])
+        if statuses and max(statuses, key=lambda s: s["id"])["state"] == "success":
+            return item["sha"]
+    return None
+
+
+def tree(repo_dir: str, sha: str) -> str:
+    """The object ID of infra/gcp at SHA, or empty when the folder does not exist there."""
+    try:
+        return git(repo_dir, "rev-parse", f"{sha}:{INFRA}")
+    except subprocess.CalledProcessError:
+        return ""
+
+
+def is_ancestor(repo_dir: str, older: str, newer: str) -> bool:
+    try:
+        git(repo_dir, "merge-base", "--is-ancestor", older, newer)
+    except subprocess.CalledProcessError:
+        return False
+    return True
+
+
+def check(repo_dir: str, sha: str, applied: str | None, run_url: Callable[[str], str]) -> tuple[bool, str]:
+    """(deploy?, message). RUN_URL gives the "Infra apply" run of a commit."""
+    if applied is None:
+        return False, (
+            f"No successful infra-apply deployment yet, so nothing shows whether {INFRA} of {short(sha)} is live. "
+            'First step (ADR-48ca): re-run the latest "Infra apply" run on main and approve its apply job. '
+            "When it succeeds, the head of main deploys on its own."
+        )
+    if tree(repo_dir, sha) == tree(repo_dir, applied):
+        return True, f"{INFRA} of {short(sha)} equals {INFRA} applied at {short(applied)}: deploying."
+    if is_ancestor(repo_dir, sha, applied):
+        return False, (
+            f"{short(sha)} is older than the {INFRA} applied at {short(applied)}, so it is not deployed. "
+            "The head of main deploys after that apply."
+        )
+    missing = git(repo_dir, "log", "-1", "--format=%H", sha, "--", INFRA)
+    return False, (
+        f"{INFRA} of {short(sha)} is not applied yet: commit {short(missing)} changed it, and the last successful "
+        f'apply is {short(applied)}. Approve the "Infra apply" run of {short(missing)}: {run_url(missing)}. '
+        "When it succeeds, the head of main deploys on its own."
+    )
+
+
+def target(trigger_path: str, trigger_sha: str, main_sha: str, ci_succeeded: Callable[[str], bool]) -> tuple[str | None, str]:
+    """(commit to deploy or None, message)."""
+    if trigger_path == CI_PATH:
+        return trigger_sha, f"CI passed on {short(trigger_sha)}: deploying it."
+    if trigger_path == INFRA_APPLY_PATH:
+        if ci_succeeded(main_sha):
+            return main_sha, f"Infra applied at {short(trigger_sha)}: deploying the head of main, {short(main_sha)}."
+        return None, f"Infra applied, but CI has not passed on the head of main, {short(main_sha)}. Its own CI run deploys it."
+    return None, f"Unexpected trigger {trigger_path}: nothing deployed."
+
+
+def run_check(repo_dir: str, repo: str, sha: str, gh: Gh = gh_api) -> tuple[int, str]:
+    deployments = gh(f"repos/{repo}/deployments?environment={ENVIRONMENT}&per_page={MAX_DEPLOYMENTS}")
+    applied = latest_applied(deployments, lambda ident: gh(f"repos/{repo}/deployments/{ident}/statuses?per_page=100"))
+
+    def run_url(commit: str) -> str:
+        runs = gh(f"repos/{repo}/actions/workflows/infra-apply.yml/runs?head_sha={commit}&per_page=1")
+        found = runs.get("workflow_runs") or []
+        return found[0]["html_url"] if found else "no run found, so push the commit again or apply it locally (infra/README.md)"
+
+    ok, message = check(repo_dir, sha, applied, run_url)
+    return (0 if ok else 1), message
+
+
+def run_target(repo_dir: str, repo: str, trigger_path: str, trigger_sha: str, main_ref: str, gh: Gh = gh_api) -> tuple[str | None, str]:
+    main_sha = git(repo_dir, "rev-parse", main_ref)
+
+    def ci_succeeded(sha: str) -> bool:
+        runs = gh(f"repos/{repo}/actions/workflows/ci.yml/runs?head_sha={sha}&event=push&status=success&per_page=1")
+        return bool(runs.get("total_count"))
+
+    return target(trigger_path, trigger_sha, main_sha, ci_succeeded)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("target", "check"):
+        command = sub.add_parser(name)
+        command.add_argument("--repo", required=True)
+        command.add_argument("--repo-dir", default=".")
+    sub.choices["target"].add_argument("--trigger-path", required=True)
+    sub.choices["target"].add_argument("--trigger-sha", required=True)
+    sub.choices["target"].add_argument("--main-ref", required=True)
+    sub.choices["check"].add_argument("--sha", required=True)
+    args = parser.parse_args(argv)
+    if args.command == "target":
+        sha, message = run_target(args.repo_dir, args.repo, args.trigger_path, args.trigger_sha, args.main_ref)
+        print(message, file=sys.stderr)
+        print(f"sha={sha or ''}")
+        return 0
+    code, message = run_check(args.repo_dir, args.repo, args.sha)
+    print(message if code == 0 else f"::error::{message}")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -50,7 +50,7 @@ class DeployWorkflowTest(unittest.TestCase):
 
     def test_builds_the_typescript_target_into_its_own_image(self):
         self.assertIn('--target typescript -t "$IMAGE_TYPESCRIPT"', self.deploy)
-        self.assertRegex(DEPLOY.read_text(), r"IMAGE_TYPESCRIPT: .*/chb/app-typescript:\$\{\{ github\.event\.workflow_run\.head_sha \}\}")
+        self.assertRegex(DEPLOY.read_text(), r"IMAGE_TYPESCRIPT: .*/chb/app-typescript:\$\{\{ needs\.gate\.outputs\.sha \}\}")
 
     def test_skips_only_when_the_service_is_missing_and_before_any_build(self):
         step = self.deploy[self.deploy.index("Build, push and deploy the TypeScript backend") :]

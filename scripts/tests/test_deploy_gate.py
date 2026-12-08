@@ -1,0 +1,245 @@
+"""A deploy waits until infra/gcp of its commit is applied (CHB-253, ADR-48ca).
+
+`deploy.yml` deploys a commit only when its `infra/gcp` tree equals the tree at the commit of the
+latest successful `infra-apply` deployment. Otherwise the gate fails at once and names the missing
+apply. A successful "Infra apply" run starts a deploy of the head of `main`, once CI passed on it.
+"""
+
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import deploy_gate  # noqa: E402
+from git_sandbox import isolate_from_outer_repo  # noqa: E402
+
+CI = ".github/workflows/ci.yml"
+INFRA_APPLY = ".github/workflows/infra-apply.yml"
+
+
+class Repository:
+    """A temporary git repository with one commit per call of `commit`."""
+
+    def __init__(self, case: unittest.TestCase):
+        isolate_from_outer_repo(case)
+        self.dir = Path(case.enterContext(tempfile.TemporaryDirectory()))
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "test@example.com")
+        self.git("config", "user.name", "test")
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(self.dir), *args], check=True, capture_output=True, text=True).stdout.strip()  # noqa: S603,S607
+
+    def commit(self, path: str, text: str) -> str:
+        file = self.dir / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", path)
+        return self.git("rev-parse", "HEAD")
+
+
+def deployment(sha: str, ident: int, created: str, states: list[str]) -> dict:
+    return {
+        "id": ident,
+        "sha": sha,
+        "created_at": created,
+        "statuses": [{"id": ident * 10 + n, "state": state} for n, state in enumerate(states)],
+    }
+
+
+class LatestAppliedTest(unittest.TestCase):
+    def latest(self, *deployments: dict) -> str | None:
+        statuses = {d["id"]: d["statuses"] for d in deployments}
+        return deploy_gate.latest_applied(list(deployments), lambda ident: statuses[ident])
+
+    def test_the_newest_deployment_whose_last_status_is_success(self):
+        self.assertEqual(
+            self.latest(
+                deployment("aaa", 1, "2026-12-08T20:00:00Z", ["in_progress", "success"]),
+                deployment("bbb", 2, "2026-12-08T21:00:00Z", ["in_progress", "success"]),
+            ),
+            "bbb",
+        )
+
+    def test_order_comes_from_the_creation_time_not_from_the_list(self):
+        self.assertEqual(
+            self.latest(
+                deployment("bbb", 2, "2026-12-08T21:00:00Z", ["success"]),
+                deployment("aaa", 1, "2026-12-08T20:00:00Z", ["success"]),
+            ),
+            "bbb",
+        )
+
+    def test_a_failed_waiting_or_superseded_apply_does_not_count(self):
+        self.assertEqual(
+            self.latest(
+                deployment("aaa", 1, "2026-12-08T20:00:00Z", ["success"]),
+                deployment("bbb", 2, "2026-12-08T21:00:00Z", ["in_progress", "failure"]),
+                deployment("ccc", 3, "2026-12-08T22:00:00Z", ["waiting"]),
+                deployment("ddd", 4, "2026-12-08T23:00:00Z", ["success", "inactive"]),
+            ),
+            "aaa",
+        )
+
+    def test_the_last_status_comes_from_its_id_not_from_the_list(self):
+        self.assertEqual(self.latest({"id": 1, "sha": "aaa", "created_at": "t", "statuses": [{"id": 12, "state": "success"}, {"id": 11, "state": "in_progress"}]}), "aaa")
+
+    def test_no_successful_apply_yet(self):
+        self.assertIsNone(self.latest())
+        self.assertIsNone(self.latest(deployment("aaa", 1, "t", ["failure"])))
+
+
+class CheckTest(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repository(self)
+        self.applied = self.repo.commit("infra/gcp/main.tf", "v1")
+        self.runs: list[str] = []
+
+    def check(self, sha: str, applied: str | None) -> tuple[bool, str]:
+        def run_url(commit: str) -> str:
+            self.runs.append(commit)
+            return f"https://example.test/runs/{commit[:7]}"
+
+        return deploy_gate.check(str(self.repo.dir), sha, applied, run_url)
+
+    def test_equal_trees_deploy(self):
+        app = self.repo.commit("backend/app.py", "code")
+        ok, message = self.check(app, self.applied)
+        self.assertTrue(ok, message)
+        self.assertIn("applied", message)
+
+    def test_an_unapplied_infra_change_fails_and_names_its_apply(self):
+        infra = self.repo.commit("infra/gcp/main.tf", "v2")
+        ok, message = self.check(infra, self.applied)
+        self.assertFalse(ok)
+        self.assertIn(infra[:7], message)
+        self.assertIn(f"https://example.test/runs/{infra[:7]}", message)
+        self.assertIn("head of main deploys", message)
+
+    def test_a_later_commit_waits_for_an_earlier_unapplied_infra_change(self):
+        infra = self.repo.commit("infra/gcp/main.tf", "v2")
+        app = self.repo.commit("backend/app.py", "code")
+        ok, message = self.check(app, self.applied)
+        self.assertFalse(ok)
+        self.assertIn(infra[:7], message)
+        self.assertEqual(self.runs, [infra])
+
+    def test_no_infra_apply_deployment_yet_names_the_first_step(self):
+        app = self.repo.commit("backend/app.py", "code")
+        ok, message = self.check(app, None)
+        self.assertFalse(ok)
+        self.assertIn("No successful infra-apply deployment yet", message)
+        self.assertIn("re-run", message)
+
+    def test_an_older_commit_behind_a_newer_applied_change_is_not_deployed(self):
+        app = self.repo.commit("backend/app.py", "code")
+        newer = self.repo.commit("infra/gcp/main.tf", "v2")
+        ok, message = self.check(app, newer)
+        self.assertFalse(ok)
+        self.assertIn("older", message)
+        self.assertEqual(self.runs, [])
+
+    def test_a_reverted_infra_change_deploys(self):
+        self.repo.commit("infra/gcp/main.tf", "v2")
+        back = self.repo.commit("infra/gcp/main.tf", "v1")
+        ok, _ = self.check(back, self.applied)
+        self.assertTrue(ok)
+
+
+class TargetTest(unittest.TestCase):
+    def target(self, path: str, ci_passed: bool = True) -> tuple[str | None, str]:
+        self.asked: list[str] = []
+
+        def ci_succeeded(sha: str) -> bool:
+            self.asked.append(sha)
+            return ci_passed
+
+        return deploy_gate.target(path, "trigger", "head", ci_succeeded)
+
+    def test_a_ci_run_deploys_its_own_commit(self):
+        self.assertEqual(self.target(CI)[0], "trigger")
+        self.assertEqual(self.asked, [])
+
+    def test_a_successful_infra_apply_deploys_the_head_of_main(self):
+        self.assertEqual(self.target(INFRA_APPLY)[0], "head")
+        self.assertEqual(self.asked, ["head"])
+
+    def test_after_an_apply_a_head_without_a_passed_ci_waits_for_its_own_ci(self):
+        sha, message = self.target(INFRA_APPLY, ci_passed=False)
+        self.assertIsNone(sha)
+        self.assertIn("CI", message)
+
+    def test_any_other_workflow_deploys_nothing(self):
+        self.assertIsNone(self.target(".github/workflows/other.yml")[0])
+
+
+class MainTest(unittest.TestCase):
+    def test_check_exits_1_with_the_message_when_the_gate_refuses(self):
+        repo = Repository(self)
+        repo.commit("infra/gcp/main.tf", "v1")
+        infra = repo.commit("infra/gcp/main.tf", "v2")
+        calls = []
+
+        def gh(path: str):
+            calls.append(path)
+            return []
+
+        code, output = deploy_gate.run_check(str(repo.dir), "owner/repo", infra, gh)
+        self.assertEqual(code, 1)
+        self.assertIn("No successful infra-apply deployment yet", output)
+        self.assertTrue(calls[0].startswith("repos/owner/repo/deployments?environment=infra-apply"))
+
+
+DEPLOY = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "deploy.yml"
+
+
+def jobs(text: str) -> dict[str, str]:
+    body = text.split("\njobs:\n", 1)[1]
+    parts = re.split(r"^  ([a-z][a-z0-9_-]*):\n", body, flags=re.MULTILINE)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+class DeployWorkflowTest(unittest.TestCase):
+    """The workflow wires the gate; the tests read it as text (`python3 -I` has no YAML parser)."""
+
+    def setUp(self):
+        self.text = DEPLOY.read_text(encoding="utf-8")
+        self.jobs = jobs(self.text)
+        self.gate = self.jobs["gate"]
+
+    def test_a_successful_infra_apply_run_on_main_also_starts_a_deploy(self):
+        self.assertRegex(self.text, r"(?m)^    workflows: \[CI, Infra apply\]$")
+        self.assertIn(f"github.event.workflow_run.path == '{INFRA_APPLY}'", self.gate)
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", self.gate)
+
+    def test_the_gate_runs_the_script_from_main_and_holds_no_credentials(self):
+        self.assertIn("git show refs/remotes/origin/main:scripts/deploy_gate.py", self.gate)
+        self.assertNotIn("id-token", self.gate)
+        self.assertRegex(self.gate, r"(?m)^      deployments: read\b")
+        self.assertRegex(self.gate, r"(?m)^      actions: read\b")
+
+    def test_the_gate_checks_the_infra_before_any_job_with_credentials(self):
+        self.assertLess(self.gate.index("\"$script\" target --repo"), self.gate.index("check_deploy_commit.py"))
+        self.assertLess(self.gate.index("check_deploy_commit.py"), self.gate.index("deploy_gate.py\" check"))
+        self.assertRegex(self.gate, r"(?m)^      sha: \$\{\{ steps\.target\.outputs\.sha \}\}$")
+        # The default `bash -e` has no pipefail: a refused gate piped into `tee` would pass.
+        check_step = self.gate[self.gate.index("Infra of the commit is applied") :]
+        self.assertRegex(check_step, r"(?m)^        shell: bash\b")
+
+    def test_every_job_deploys_the_commit_the_gate_chose(self):
+        for name, body in self.jobs.items():
+            if name == "gate":
+                continue
+            with self.subTest(job=name):
+                self.assertNotIn("workflow_run.head_sha", body)
+                self.assertIn("needs.gate.outputs.sha != ''", body)
+        self.assertNotIn("workflow_run.head_sha }}", self.text.split("\njobs:\n", 1)[0].split("run-name:", 1)[1].split("\n", 1)[1])
+
+
+if __name__ == "__main__":
+    unittest.main()
