@@ -56,7 +56,8 @@ UNITTEST_FILTERS = ("-k", "-p", "--pattern")
 
 # One package's whole suite (Makefile, CHB-259); narrowed only by `FILE=<path>`.
 PACKAGE_TEST_TARGETS = {"test-backend", "test-backend-typescript", "test-frontend"}
-MAKE_VALUE_OPTIONS = {"-C", "--directory", "-f", "--file", "--makefile", "-I", "--include-dir", "-j", "--jobs", "-o", "-W"}
+MAKE_VALUE_OPTIONS = {"-C", "--directory", "-f", "--file", "--makefile", "-I", "--include-dir", "-o", "-W"}
+MAKE_OPTIONAL_VALUE = {"-j", "--jobs"}
 
 REASON = (
     "Blocked: `{run}` runs the full suite. While iterating, run the related tests only: "
@@ -129,12 +130,16 @@ def _make_full_package_suite(args: list[str]) -> bool:
 
     `make check` and `make test` stay allowed: they are the full gate, not an iteration step.
     """
-    words, skip = [], False
-    for arg in args:
-        if skip:
-            skip = False
-        elif arg in MAKE_VALUE_OPTIONS:
-            skip = True
+    words: list[str] = []
+    rest = iter(args)
+    for arg in rest:
+        if arg in MAKE_VALUE_OPTIONS:
+            next(rest, None)
+        elif arg in MAKE_OPTIONAL_VALUE:
+            # `-j` and `--jobs` take an optional value: only a number is theirs.
+            following = next(rest, None)
+            if following is not None and not following.isdigit():
+                words.append(following)
         elif not arg.startswith("-"):
             words.append(arg)
     narrowed = any(w.startswith("FILE=") and w.split("=", 1)[1] not in ("", *WHOLE) for w in words)

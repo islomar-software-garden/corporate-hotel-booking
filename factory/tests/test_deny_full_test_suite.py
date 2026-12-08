@@ -66,6 +66,9 @@ DENIED = [
     "make test-backend FILE=.",
     "make test-frontend FILE=./",
     "make test test-backend",
+    "make -j test-backend",
+    "make -j 4 test-frontend",
+    "make --jobs test-backend-typescript",
 ]
 
 ALLOWED = [
@@ -78,6 +81,8 @@ ALLOWED = [
     "make -C /repo check",
     "make -C /repo test-frontend FILE=src/App.test.tsx",
     "make test-scripts",
+    "make -j 4 test-backend FILE=tests/test_health.py",
+    "make -j test-frontend FILE=src/App.test.tsx",
     "pytest tests/test_booking.py",
     "pytest tests/test_booking.py::test_books_a_room",
     "pytest -q tests/",
