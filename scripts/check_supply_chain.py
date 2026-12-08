@@ -364,6 +364,7 @@ def range_update_type(name: str, version: str, manifests: Manifests) -> str | No
 # Where a copy of the updated dependency must come from, before and after.
 NPM_REGISTRY = "https://registry.npmjs.org/"
 UV_REGISTRY = {"registry": "https://pypi.org/simple"}
+PYPI_FILES = "https://files.pythonhosted.org/"
 
 
 def _npm_lock(name: str, text: str) -> tuple[list[str], object]:
@@ -371,9 +372,10 @@ def _npm_lock(name: str, text: str) -> tuple[list[str], object]:
 
     A copy is a `packages` key that ends in `node_modules/<name>`, nested ones included. The
     rest is the document without those copies. Version 2 also records versions in a legacy
-    `dependencies` tree, so its rest always differs: only v3 is read. Raises SettingsError on
-    another lockfile version, an alias, a copy without a version, or a copy that does not
-    come from the npm registry.
+    `dependencies` tree, so its rest always differs: only v3 is read. A copy's own
+    `dependencies` may change: a package they add enters the rest and fails there. Raises
+    SettingsError on another lockfile version, an alias, a copy without a version, a copy
+    whose `resolved` is not its npm registry tarball, or a copy with an install script.
     """
     document = json.loads(text)
     if not isinstance(document, dict) or document.get("lockfileVersion") != 3:
@@ -392,9 +394,12 @@ def _npm_lock(name: str, text: str) -> tuple[list[str], object]:
         version = entry.get("version")
         if not isinstance(version, str):
             raise SettingsError(f"{key}: no version")
-        resolved = entry.get("resolved")
-        if not isinstance(resolved, str) or not resolved.startswith(NPM_REGISTRY):
-            raise SettingsError(f"{key}: not from {NPM_REGISTRY}")
+        # npm installs what `resolved` names: it must be this package's registry tarball.
+        tarball = f"{NPM_REGISTRY}{name}/-/{name.rsplit('/', 1)[-1]}-{version}.tgz"
+        if entry.get("resolved") != tarball:
+            raise SettingsError(f"{key}: `resolved` is not {tarball}")
+        if entry.get("hasInstallScript"):
+            raise SettingsError(f"{key}: runs an install script")
         versions.append(version)
     return versions, {**document, "packages": others}
 
@@ -402,8 +407,8 @@ def _npm_lock(name: str, text: str) -> tuple[list[str], object]:
 def _uv_lock(name: str, text: str) -> tuple[list[str], object]:
     """The versions of `name` in a uv.lock, one per `[[package]]` entry, and the rest.
 
-    Raises SettingsError on an entry without a name, or a copy without a version or that
-    does not come from PyPI.
+    Raises SettingsError on an entry without a name, or a copy without a version, with
+    another source than PyPI, or with an sdist or wheel URL outside files.pythonhosted.org.
     """
     document = tomllib.loads(text)
     packages = document.get("package", [])
@@ -421,6 +426,15 @@ def _uv_lock(name: str, text: str) -> tuple[list[str], object]:
             raise SettingsError(f"{package['name']}: no version")
         if package.get("source") != UV_REGISTRY:
             raise SettingsError(f"{package['name']}: not from {UV_REGISTRY['registry']}")
+        # uv downloads from these URLs, not from the source registry.
+        wheels = package.get("wheels", [])
+        if not isinstance(wheels, list):
+            raise SettingsError(f"{package['name']}: `wheels` is not a list")
+        files = [package["sdist"], *wheels] if "sdist" in package else wheels
+        for file in files:
+            url = file.get("url") if isinstance(file, dict) else None
+            if not isinstance(url, str) or not url.startswith(PYPI_FILES):
+                raise SettingsError(f"{package['name']}: a file not from {PYPI_FILES}")
         versions.append(version)
     return versions, {**document, "package": others}
 

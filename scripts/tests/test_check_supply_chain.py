@@ -199,6 +199,10 @@ source = {{ registry = "https://pypi.org/simple" }}
 name = "pydantic-core"
 version = "{version}"
 source = {{ registry = "https://pypi.org/simple" }}
+sdist = {{ url = "https://files.pythonhosted.org/packages/ab/pydantic_core-{version}.tar.gz" }}
+wheels = [
+    {{ url = "https://files.pythonhosted.org/packages/cd/pydantic_core-{version}-py3-none-any.whl" }},
+]
 """
 
 PR222_BASE = package_lock({"node_modules/glob": "13.0.0", "node_modules/minimatch": "11.0.9"})
@@ -728,6 +732,17 @@ class IndirectUpdateTest(unittest.TestCase):
                 self.edited(new, copy, resolved="https://registry.example.com/m-11.0.10.tgz"),
             ),
             "no source": ("11.0.10", self.edited(new, copy, resolved=None)),
+            "another package's tarball": (
+                "11.0.10",
+                self.edited(new, copy, resolved="https://registry.npmjs.org/evil/-/evil-1.0.0.tgz"),
+            ),
+            "another version's tarball": (
+                "11.0.10",
+                self.edited(
+                    new, copy, resolved="https://registry.npmjs.org/minimatch/-/minimatch-11.0.9.tgz"
+                ),
+            ),
+            "an install script": ("11.0.10", self.edited(new, copy, hasInstallScript=True)),
         }
         for reason, (version, head) in cases.items():
             with self.subTest(reason):
@@ -761,7 +776,21 @@ class IndirectUpdateTest(unittest.TestCase):
         self.assertEqual(
             self.npm_type({nested: "9.0.5"}, {nested: "11.0.10"}), "major"
         )
-        self.assertEqual(self.npm_type({"node_modules/@x/minimatch": "1.0.0"}, {}), None)
+        self.assertIsNone(self.npm_type({"node_modules/@x/minimatch": "1.0.0"}, {}))
+
+    def test_a_copy_whose_own_dependencies_change_passes(self):
+        # A new dependency of the copy that enters the lockfile fails the rest comparison
+        # (test_any_other_change_in_the_lockfile_needs_the_human); a changed range alone passes.
+        old = self.lock({"node_modules/minimatch": "11.0.9"})
+        new = self.edited(
+            self.lock({"node_modules/minimatch": "11.0.10"}),
+            "node_modules/minimatch",
+            dependencies={"brace-expansion": "^5.0.1"},
+        )
+        lockfiles = {PR222_LOCK: (old, new)}
+        self.assertEqual(
+            lockfile_update_type("minimatch", "11.0.10", "npm_and_yarn", lockfiles), "minor"
+        )
 
     def test_a_lockfile_of_another_ecosystem_never_answers(self):
         verdict = self.decide_222(ref="dependabot/uv/backend-typescript/minimatch-11.0.10")
@@ -793,6 +822,12 @@ class IndirectUpdateTest(unittest.TestCase):
             "a package without a version": no_version,
             "a package without a name": base.replace('name = "pydantic"\n', ""),
             "a second copy of every package enters": two_copies,
+            "a wheel from another host": UV_LOCK.format(version="2.4.2").replace(
+                "https://files.pythonhosted.org/packages/cd/", "https://example.com/"
+            ),
+            "an sdist from another host": UV_LOCK.format(version="2.4.2").replace(
+                "https://files.pythonhosted.org/packages/ab/", "https://example.com/"
+            ),
             "a git source": UV_LOCK.format(version="2.4.2").replace(
                 'name = "pydantic-core"\nversion = "2.4.2"\nsource = { registry = "https://pypi.org/simple" }',
                 'name = "pydantic-core"\nversion = "2.4.2"\nsource = { git = "https://example.com/x.git" }',
