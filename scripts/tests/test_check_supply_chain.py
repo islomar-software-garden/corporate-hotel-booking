@@ -776,6 +776,9 @@ class IndirectUpdateTest(unittest.TestCase):
         self.assertEqual(
             self.npm_type({nested: "9.0.5"}, {nested: "11.0.10"}), "major"
         )
+
+    def test_a_scoped_package_with_the_same_last_name_is_another_package(self):
+        # `@x/minimatch` is not `minimatch`: it leaving the lockfile is a change of the rest.
         self.assertIsNone(self.npm_type({"node_modules/@x/minimatch": "1.0.0"}, {}))
 
     def test_a_copy_whose_own_dependencies_change_passes(self):

@@ -364,7 +364,7 @@ UV_REGISTRY = {"registry": "https://pypi.org/simple"}
 PYPI_FILES = "https://files.pythonhosted.org/"
 
 
-def _npm_lock(name: str, text: str) -> tuple[list[str], object]:
+def _npm_lock(name: str, text: str) -> tuple[list[str], dict[str, object]]:
     """The versions of `name` in a package-lock.json (v3), one per copy, and the rest.
 
     A copy is a `packages` key that ends in `node_modules/<name>`, nested ones included. The
@@ -401,7 +401,7 @@ def _npm_lock(name: str, text: str) -> tuple[list[str], object]:
     return versions, {**document, "packages": others}
 
 
-def _uv_lock(name: str, text: str) -> tuple[list[str], object]:
+def _uv_lock(name: str, text: str) -> tuple[list[str], dict[str, object]]:
     """The versions of `name` in a uv.lock, one per `[[package]]` entry, and the rest.
 
     Raises SettingsError on an entry without a name, or a copy without a version, with
@@ -458,7 +458,7 @@ def lockfile_update_type(name: str, version: str, ecosystem: str, lockfiles: Man
     if ecosystem not in LOCKFILES or len(lockfiles) != 1:
         return None
     lock_name, read = LOCKFILES[ecosystem]
-    [(path, (base, head))] = lockfiles.items()
+    path, (base, head) = next(iter(lockfiles.items()))  # the only one: checked above
     if PurePosixPath(path).name != lock_name or base is None or head is None:
         return None
     try:
