@@ -33,6 +33,10 @@ CI_PATH = ".github/workflows/ci.yml"
 INFRA_APPLY_PATH = ".github/workflows/infra-apply.yml"
 ENVIRONMENT = "infra-apply"
 PRODUCTION = "production"
+# The deployments `scripts/deploy_event.py` writes after each deploy name the deployed commit, and
+# succeed only when deploy and smoke passed. The ones Actions creates for a job in `production` name
+# main's head when the run started (`github.sha` of a workflow_run run), not the deployed commit.
+DEPLOYED_TASK = "deploy-event"
 INFRA = "infra/gcp"
 # Enough history to find the latest successful apply behind failed, waiting and superseded ones.
 MAX_DEPLOYMENTS = 100
@@ -118,14 +122,15 @@ def target(trigger_path: str, trigger_sha: str, main_sha: str, ci_succeeded: Cal
     return None, f"Unexpected trigger {trigger_path}: nothing deployed."
 
 
-def latest_successful(gh: Gh, repo: str, environment: str) -> str | None:
-    deployments = gh(f"repos/{repo}/deployments?environment={environment}&per_page={MAX_DEPLOYMENTS}")
+def latest_successful(gh: Gh, repo: str, environment: str, task: str = "") -> str | None:
+    only_task = f"&task={task}" if task else ""
+    deployments = gh(f"repos/{repo}/deployments?environment={environment}{only_task}&per_page={MAX_DEPLOYMENTS}")
     return latest_applied(deployments, lambda ident: gh(f"repos/{repo}/deployments/{ident}/statuses?per_page=100"))
 
 
 def run_check(repo_dir: str, repo: str, sha: str, gh: Gh = gh_api) -> tuple[int, str]:
     applied = latest_successful(gh, repo, ENVIRONMENT)
-    deployed = latest_successful(gh, repo, PRODUCTION)
+    deployed = latest_successful(gh, repo, PRODUCTION, DEPLOYED_TASK)
 
     def run_url(commit: str) -> str:
         fallback = 'find its "Infra apply" run in the Actions tab, or apply it locally (infra/README.md)'

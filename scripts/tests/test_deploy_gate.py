@@ -201,7 +201,8 @@ class MainTest(unittest.TestCase):
         head = repo.commit("backend/app.py", "h")
         answers = {
             "repos/o/r/deployments?environment=infra-apply&per_page=100": [{"id": 1, "sha": applied, "created_at": "t"}],
-            "repos/o/r/deployments?environment=production&per_page=100": [{"id": 2, "sha": head, "created_at": "t"}],
+            # Only deploy_event.py's deployments name the deployed commit (review f9f959c).
+            "repos/o/r/deployments?environment=production&task=deploy-event&per_page=100": [{"id": 2, "sha": head, "created_at": "t"}],
             "repos/o/r/deployments/1/statuses?per_page=100": [{"id": 10, "state": "success"}],
             "repos/o/r/deployments/2/statuses?per_page=100": [{"id": 20, "state": "success"}],
         }
