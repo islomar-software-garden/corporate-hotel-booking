@@ -162,10 +162,7 @@ RELEASE_AGE_NAMES = (".npmrc", "pyproject.toml", "uv.toml", *OPAQUE_RELEASE_AGE_
 
 
 def has_release_age_settings(path: str) -> bool:
-    """True for the files release_age_change() reads.
-
-    gather() reads no other content (CHB-161), except the lockfiles of is_lockfile (CHB-245).
-    """
+    """True for the files release_age_change() reads. gather() reads no other content (CHB-161)."""
     return PurePosixPath(path).name in RELEASE_AGE_NAMES
 
 
@@ -444,7 +441,8 @@ LOCKFILES = {"npm_and_yarn": ("package-lock.json", _npm_lock), "uv": ("uv.lock",
 
 
 def is_lockfile(path: str) -> bool:
-    """True for the lockfiles lockfile_update_type() reads. gather() reads their content."""
+    """True for the lockfiles lockfile_update_type() reads. gather() reads their content too,
+    besides the release-age files (CHB-161)."""
     return PurePosixPath(path).name in {lock_name for lock_name, _ in LOCKFILES.values()}
 
 

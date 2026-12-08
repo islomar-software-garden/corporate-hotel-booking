@@ -822,6 +822,9 @@ class IndirectUpdateTest(unittest.TestCase):
             "a package without a version": no_version,
             "a package without a name": base.replace('name = "pydantic"\n', ""),
             "a second copy of every package enters": two_copies,
+            "another package moves": UV_LOCK.format(version="2.4.2").replace(
+                'version = "2.13.0"', 'version = "2.13.1"'
+            ),
             "a wheel from another host": UV_LOCK.format(version="2.4.2").replace(
                 "https://files.pythonhosted.org/packages/cd/", "https://example.com/"
             ),

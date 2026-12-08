@@ -52,6 +52,7 @@
   Every copy of the dependency must come from the public registry, before and after.
   For npm, `resolved` is exactly its tarball on `https://registry.npmjs.org/`, and the copy has no install script.
   For uv, the source is PyPI, and every sdist and wheel URL is on `https://files.pythonhosted.org/`.
+  The copy's other metadata (`dependencies`, `bin`) may change: its code comes from that registry file, and a package it adds fails the comparison of the rest.
   A human also decides on a version that leaves with another first number, a lockfile it cannot read (npm reads only lockfile v3), an npm alias, a pre-release, or a copy added with none removed.
 
 ## Context
