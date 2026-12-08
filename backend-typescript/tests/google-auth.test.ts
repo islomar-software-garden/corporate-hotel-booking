@@ -43,6 +43,7 @@ test("only googleapis.com endpoints use Google authentication", () => {
   expect(usesGoogleAuth("https://googleapis.com")).toBe(true);
   expect(usesGoogleAuth("http://lgtm:4318")).toBe(false);
   expect(usesGoogleAuth("https://googleapis.com.evil.example")).toBe(false);
+  expect(usesGoogleAuth("http://telemetry.googleapis.com")).toBe(false);
 });
 
 test("the OTLP request carries the runtime identity's token from the metadata server", async () => {
@@ -97,4 +98,26 @@ test("without a metadata server the headers are empty: the export fails, the app
   });
 
   expect(await metadataTokenHeaders({ tokenUrl: broken })()).toEqual({});
+});
+
+test("a failed renewal keeps the old token until it expires, then sends none", async () => {
+  let calls = 0;
+  const flaky = await serve((_request, response) => {
+    calls += 1;
+    if (calls > 1) {
+      response.statusCode = 500;
+      response.end();
+      return;
+    }
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ access_token: "first", expires_in: 3599, token_type: "Bearer" }));
+  });
+  let now = 0;
+  const headers = metadataTokenHeaders({ tokenUrl: flaky, now: () => now });
+
+  expect(await headers()).toEqual({ Authorization: "Bearer first" });
+  now = 3_560_000; // renewal due, and it fails
+  expect(await headers()).toEqual({ Authorization: "Bearer first" });
+  now = 3_600_000; // expired
+  expect(await headers()).toEqual({});
 });

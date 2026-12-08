@@ -18,13 +18,17 @@ const RENEW_BEFORE_MS = 60_000;
 const TOKEN_TIMEOUT_MS = 1_000;
 
 export function usesGoogleAuth(endpoint: string): boolean {
-  let host: string;
+  let url: URL;
   try {
-    host = new URL(endpoint).hostname;
+    url = new URL(endpoint);
   } catch {
     return false;
   }
-  return host === "googleapis.com" || host.endsWith(".googleapis.com");
+  // https only: the token must never travel in clear text.
+  const host = url.hostname;
+  return (
+    url.protocol === "https:" && (host === "googleapis.com" || host.endsWith(".googleapis.com"))
+  );
 }
 
 interface TokenOptions {

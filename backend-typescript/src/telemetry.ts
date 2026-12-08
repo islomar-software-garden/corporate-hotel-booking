@@ -144,14 +144,16 @@ export class TelemetryFlusher {
 
   constructor(options: FlusherOptions) {
     this.options = {
-      metricIntervalMs: DEFAULT_METRIC_INTERVAL_MS,
-      flushTimeoutMs: FLUSH_TIMEOUT_MS,
-      slowFlushMs: SLOW_FLUSH_MS,
-      breakerMs: BREAKER_MS,
-      clock: () => performance.now(),
-      warn: () => {},
-      ...options,
-    } as typeof this.options;
+      spans: options.spans,
+      spanFailures: options.spanFailures,
+      ...(options.metrics ? { metrics: options.metrics } : {}),
+      metricIntervalMs: options.metricIntervalMs ?? DEFAULT_METRIC_INTERVAL_MS,
+      flushTimeoutMs: options.flushTimeoutMs ?? FLUSH_TIMEOUT_MS,
+      slowFlushMs: options.slowFlushMs ?? SLOW_FLUSH_MS,
+      breakerMs: options.breakerMs ?? BREAKER_MS,
+      clock: options.clock ?? (() => performance.now()),
+      warn: options.warn ?? (() => {}),
+    };
   }
 
   set warn(warn: (message: string) => void) {
@@ -249,7 +251,11 @@ export function holdResponsesUntilFlushed(
         status: raw.statusCode,
         seconds: reply.elapsedTime / 1000,
       });
-      void flusher.flushBeforeResponse().then(() => end(...args));
+      // The deferred end can throw (a destroyed socket): log it, never an unhandled rejection.
+      void flusher
+        .flushBeforeResponse()
+        .then(() => end(...args))
+        .catch((error: unknown) => request.log.error({ err: error }, "Ending the response failed"));
       return raw;
     }) as typeof raw.end;
   });

@@ -1,7 +1,13 @@
+import { ExportResultCode } from "@opentelemetry/core";
+import { MeterProvider, type PushMetricExporter } from "@opentelemetry/sdk-metrics";
 import Fastify from "fastify";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
-import { holdResponsesUntilFlushed, TelemetryFlusher } from "../src/telemetry.ts";
+import {
+  FlushedMetricReader,
+  holdResponsesUntilFlushed,
+  TelemetryFlusher,
+} from "../src/telemetry.ts";
 
 /** Fakes for the span processor, its failure record and the metric reader, on a fake clock. */
 function fakes({ spanFlushMs = 0 } = {}) {
@@ -121,4 +127,44 @@ test("concurrent responses share the next flush", async () => {
   await Promise.all([flusher.requestFlush(), flusher.requestFlush(), flusher.requestFlush()]);
 
   expect(state.spanFlushes).toBe(1);
+});
+
+test("an end that throws after the flush is logged, and the server keeps running", async () => {
+  const { flusher } = fakes();
+  const errors: unknown[] = [];
+  const app = Fastify({
+    logger: { level: "error", stream: { write: (line: string) => errors.push(JSON.parse(line)) } },
+  });
+  // Registered first, so the flush hook defers this end: it ends the response, then throws.
+  app.addHook("onRequest", async (_request, reply) => {
+    const end = reply.raw.end.bind(reply.raw) as (...args: unknown[]) => unknown;
+    reply.raw.end = ((...args: unknown[]) => {
+      end(...args);
+      throw new Error("socket gone");
+    }) as typeof reply.raw.end;
+  });
+  holdResponsesUntilFlushed(app, flusher);
+  app.get("/api/things", async () => ({ ok: true }));
+
+  expect((await app.inject("/api/things")).statusCode).toBe(200);
+  await vi.waitFor(() =>
+    expect(errors).toContainEqual(expect.objectContaining({ msg: "Ending the response failed" })),
+  );
+});
+
+test("a failed metric export warns and does not throw", async () => {
+  const warnings: string[] = [];
+  const failing: PushMetricExporter = {
+    export: (_metrics, done) => done({ code: ExportResultCode.FAILED, error: new Error("403") }),
+    forceFlush: async () => {},
+    shutdown: async () => {},
+  };
+  const reader = new FlushedMetricReader(failing, (message) => warnings.push(message));
+  const provider = new MeterProvider({ readers: [reader] });
+  provider.getMeter("test").createCounter("requests").add(1);
+
+  await reader.forceFlush();
+
+  expect(warnings).toEqual(["Metric export failed: Error: 403"]);
+  await provider.shutdown();
 });
