@@ -307,3 +307,33 @@ run "applier_provider_in_the_planner_pool_fails_the_plan" {
 
   expect_failures = [terraform_data.guards]
 }
+
+run "applier_with_storage_admin_on_the_project_fails_the_plan" {
+  command = plan
+
+  # The union of both scopes is unchanged, but storage admin on the project reaches every bucket.
+  variables {
+    applier_project_roles = [
+      "roles/artifactregistry.admin", "roles/iam.serviceAccountAdmin", "roles/iam.serviceAccountUser",
+      "roles/iam.workloadIdentityPoolAdmin", "roles/monitoring.admin", "roles/resourcemanager.projectIamAdmin",
+      "roles/run.admin", "roles/serviceusage.serviceUsageAdmin", "roles/storage.admin",
+    ]
+    applier_state_roles = []
+  }
+
+  expect_failures = [terraform_data.guards]
+}
+
+run "applier_missing_a_project_role_fails_the_plan" {
+  command = plan
+
+  variables {
+    applier_project_roles = [
+      "roles/artifactregistry.admin", "roles/iam.serviceAccountAdmin", "roles/iam.serviceAccountUser",
+      "roles/iam.workloadIdentityPoolAdmin", "roles/monitoring.admin", "roles/resourcemanager.projectIamAdmin",
+      "roles/run.admin",
+    ]
+  }
+
+  expect_failures = [terraform_data.guards]
+}
