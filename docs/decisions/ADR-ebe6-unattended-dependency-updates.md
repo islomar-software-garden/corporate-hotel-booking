@@ -44,6 +44,11 @@
   `range_update_type` in `scripts/check_supply_chain.py` compares the range before and after. It reads only `>=X` and `>=X,<Y`.
   A ceiling may move up within the same major, 0.x included (for example `<0.14.0` to `<0.15.0`), by any number of minors: CHB-206 treats those minors as safe.
   A floor or a ceiling that moves to a new major needs a human. So does a range it cannot read, or a floor that differs from the version Dependabot names.
+- Amended 2026-12-08 (CHB-245): a minor or patch update of a transitive (`indirect`) dependency is safe.
+  Dependabot writes no update type for it, and only the lockfile changes, so `supply-chain` asked for the human on #222 while auto-merge was already on.
+  `lockfile_update_type` in `scripts/check_supply_chain.py` compares the dependency's versions in `package-lock.json` (npm) or `uv.lock` (uv) before and after.
+  Exactly one lockfile of the PR's ecosystem may change them. The version Dependabot names must be the only one that enters, and every version that leaves must be older.
+  A version that leaves with another first number needs a human. So does a lockfile it cannot read, an npm alias, a pre-release, or a copy added with none removed.
 
 ## Context
 

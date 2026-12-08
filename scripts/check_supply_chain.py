@@ -12,7 +12,9 @@ place for them (ADR-ebe6). A PR passes when:
   Dependabot commits this way), and the update is safe: patch or minor, read from the
   commits' `updated-dependencies` trailer (see update_risks). For a version range the
   trailer has no update type: range_update_type compares the range in `pyproject.toml`
-  before and after (CHB-238). A release-age
+  before and after (CHB-238). For a transitive (`indirect`) dependency it has none either:
+  lockfile_update_type compares its versions in `package-lock.json` or `uv.lock` before
+  and after (CHB-245). A release-age
   change (`min-release-age*` in `.npmrc`, `exclude-newer*` in `uv.toml` or
   `pyproject.toml`, any change to `pnpm-workspace.yaml`, `.yarnrc.yml` or
   `bunfig.toml`) rules this path out. The `dependabot-branches` ruleset lets only
@@ -37,6 +39,7 @@ import subprocess
 import sys
 import tomllib
 import urllib.request
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
@@ -159,7 +162,10 @@ RELEASE_AGE_NAMES = (".npmrc", "pyproject.toml", "uv.toml", *OPAQUE_RELEASE_AGE_
 
 
 def has_release_age_settings(path: str) -> bool:
-    """True for the files release_age_change() reads. gather() reads no other content (CHB-161)."""
+    """True for the files release_age_change() reads.
+
+    gather() reads no other content (CHB-161), except the lockfiles of is_lockfile (CHB-245).
+    """
     return PurePosixPath(path).name in RELEASE_AGE_NAMES
 
 
@@ -352,16 +358,109 @@ def range_update_type(name: str, version: str, manifests: Manifests) -> str | No
     return "major" if new[0] != old[0] else "minor"
 
 
+# Update type of a transitive dependency (CHB-245). Dependabot writes no `update-type` for an
+# `indirect` entry, and only a lockfile changes, so it comes from the lockfile before and after.
+
+# The lockfile each ecosystem writes. A lockfile of another ecosystem never answers.
+LOCKFILE_NAMES = {"npm_and_yarn": "package-lock.json", "uv": "uv.lock"}
+
+
+def is_lockfile(path: str) -> bool:
+    """True for the lockfiles lockfile_update_type() reads. gather() reads their content."""
+    return PurePosixPath(path).name in LOCKFILE_NAMES.values()
+
+
+def _npm_versions(name: str, text: str) -> list[str]:
+    """Every version of `name` in a package-lock.json (lockfile v2 or v3), one per copy.
+
+    A copy is a `packages` key that ends in `node_modules/<name>`, nested ones included.
+    Raises SettingsError on another lockfile version, an alias or an entry without a version.
+    """
+    document = json.loads(text)
+    if not isinstance(document, dict) or document.get("lockfileVersion") not in (2, 3):
+        raise SettingsError("not a package-lock.json of version 2 or 3")
+    packages = document.get("packages")
+    if not isinstance(packages, dict):
+        raise SettingsError("no `packages` object")
+    versions = []
+    for key, entry in packages.items():
+        _, sep, package = key.rpartition("node_modules/")
+        if not sep or package != name:
+            continue
+        if not isinstance(entry, dict) or entry.get("name", name) != name:
+            raise SettingsError(f"{key}: an alias or not an object")
+        version = entry.get("version")
+        if not isinstance(version, str):
+            raise SettingsError(f"{key}: no version")
+        versions.append(version)
+    return versions
+
+
+def _uv_versions(name: str, text: str) -> list[str]:
+    """Every version of `name` in a uv.lock, one per `[[package]]` entry."""
+    packages = tomllib.loads(text).get("package", [])
+    if not isinstance(packages, list):
+        raise SettingsError("`package` is not a list")
+    versions = []
+    for package in packages:
+        if not isinstance(package, dict) or not isinstance(package.get("name"), str):
+            raise SettingsError("a package without a name")
+        if _normalized(package["name"]) != _normalized(name):
+            continue
+        version = package.get("version")
+        if not isinstance(version, str):
+            raise SettingsError(f"{package['name']}: no version")
+        versions.append(version)
+    return versions
+
+
+def lockfile_update_type(name: str, version: str, ecosystem: str, lockfiles: Manifests) -> str | None:
+    """`major` or `minor` (patch included) for a transitive update, None when it cannot tell.
+
+    Exactly one lockfile of the ecosystem changes the versions of `name`. The trailer's version
+    is the only one that enters, at least one version leaves, and every version that leaves is
+    older. Copies count (a Counter): one of two copies that moves still shows. None means a
+    human decides.
+    """
+    lock_name = LOCKFILE_NAMES.get(ecosystem)
+    read = _npm_versions if lock_name == "package-lock.json" else _uv_versions
+    try:
+        target = _version(version)
+        changed = []
+        for path, (base, head) in lockfiles.items():
+            if PurePosixPath(path).name != lock_name:
+                continue
+            if base is None or head is None:
+                return None
+            before, after = Counter(read(name, base)), Counter(read(name, head))
+            if before != after:
+                changed.append((before, after))
+        if len(changed) != 1:
+            return None
+        before, after = changed[0]
+        entered = {_version(v) for v in after - before}
+        left = [_version(v) for v in before - after]
+    except (SettingsError, ValueError):  # JSON and TOML decode errors are ValueErrors
+        return None
+    if entered != {target} or not left or any(old >= target for old in left):
+        return None
+    return "major" if any(old[0] != target[0] for old in left) else "minor"
+
+
 def update_risks(
-    dependencies: list[dict[str, str]] | None, ecosystem: str, manifests: Manifests | None = None
+    dependencies: list[dict[str, str]] | None,
+    ecosystem: str,
+    manifests: Manifests | None = None,
+    lockfiles: Manifests | None = None,
 ) -> list[str]:
     """Reasons an update needs a human. An empty list means safe.
 
     Same rules as the `decide` step of .github/workflows/dependabot-auto-merge.yml: safe are
     patch and minor updates, 0.x included (human decision 2026-11-19, CHB-206), and
     GitHub Actions bumps without an update type. That step reads the update type from
-    `dependabot/fetch-metadata`, which also has one for a version range. This function
-    works it out from the manifests (range_update_type).
+    `dependabot/fetch-metadata`, which also has one for a version range and a transitive
+    dependency. This function works it out from the manifests (range_update_type) or, for
+    a transitive dependency, from the lockfiles (lockfile_update_type).
     """
     if not dependencies:
         return ["no dependency metadata"]
@@ -371,8 +470,11 @@ def update_risks(
         version = dependency.get("dependency-version", "")
         update_type = dependency.get("update-type", "")
         if not update_type and ecosystem != "github_actions":
-            range_type = range_update_type(name, version, manifests or {})
-            update_type = f"version-update:semver-{range_type}" if range_type else ""
+            if dependency.get("dependency-type") == "indirect":
+                found = lockfile_update_type(name, version, ecosystem, lockfiles or {})
+            else:
+                found = range_update_type(name, version, manifests or {})
+            update_type = f"version-update:semver-{found}" if found else ""
         if "playwright" in name:
             reasons.append(f"{name}: the Playwright image in deploy.yml must move in the same PR")
         elif update_type == "version-update:semver-major":
@@ -408,6 +510,8 @@ class Evidence:
     owner: str
     head_sha: str
     manifests: Manifests = field(default_factory=dict)
+    # Changed lockfiles (is_lockfile): their text at the fork point and at the head (CHB-245).
+    lockfiles: Manifests = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -425,7 +529,10 @@ def pr_update_risks(evidence: Evidence) -> list[str]:
     if any(t != trailers[0] for t in trailers):
         return ["the commits disagree on `updated-dependencies`"]
     return update_risks(
-        trailers[0], dependabot_ecosystem(evidence.pr_head_ref), evidence.manifests
+        trailers[0],
+        dependabot_ecosystem(evidence.pr_head_ref),
+        evidence.manifests,
+        evidence.lockfiles,
     )
 
 
@@ -537,7 +644,11 @@ def gather(args: argparse.Namespace, token: str) -> Evidence:
         if reason:
             print(f"{path}: release-age settings: {reason}")
             release_age_files.append(path)
-    pr_path = f"/repos/{args.repo}/pulls/{args.pr}"
+    lockfiles: Manifests = {
+        path: (file_at(fork_point, path), file_at(args.head, path))
+        for path in filter(is_lockfile, files)
+    }
+    pr_path =f"/repos/{args.repo}/pulls/{args.pr}"
     pr = github_get(pr_path, token)
     if not isinstance(pr, dict):
         raise CheckError("unexpected pull request response")
@@ -556,6 +667,7 @@ def gather(args: argparse.Namespace, token: str) -> Evidence:
         owner=args.owner,
         head_sha=args.head,
         manifests=manifests,
+        lockfiles=lockfiles,
     )
 
 
