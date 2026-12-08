@@ -144,9 +144,12 @@ def served_version(app_url: str) -> str | None:
         with urllib.request.urlopen(f"{app_url.rstrip('/')}/api/health", timeout=15) as answer:  # noqa: S310 - the app's own URL
             version = json.load(answer).get("version")
     except (OSError, ValueError, AttributeError):
-        return None
+        version = None
     # It reaches git as an argument: only a full commit id, never an option such as `-x`.
-    return version if isinstance(version, str) and re.fullmatch(r"[0-9a-f]{40}", version) else None
+    if isinstance(version, str) and re.fullmatch(r"[0-9a-f]{40}", version):
+        return version
+    print(f"deploy_gate: the version production serves is unknown ({app_url}/api/health): the rollback guard is skipped.", file=sys.stderr)
+    return None
 
 
 def on_main(repo_dir: str, main_ref: str, deployments: list[dict[str, Any]]) -> list[dict[str, Any]]:

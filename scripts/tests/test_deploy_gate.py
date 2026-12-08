@@ -5,6 +5,7 @@ latest successful `infra-apply` deployment. Otherwise the gate fails at once and
 apply. A successful "Infra apply" run starts a deploy of the head of `main`, once CI passed on it.
 """
 
+import contextlib
 import io
 import json
 import re
@@ -307,6 +308,12 @@ class MainTest(unittest.TestCase):
                 self.assertIsNone(deploy_gate.served_version("https://app.test"))
         with mock.patch.object(deploy_gate.urllib.request, "urlopen", side_effect=TimeoutError):
             self.assertIsNone(deploy_gate.served_version("https://app.test"))
+
+    def test_an_unknown_served_version_says_the_rollback_guard_is_skipped(self):
+        stderr = io.StringIO()
+        with mock.patch.object(deploy_gate.urllib.request, "urlopen", side_effect=TimeoutError), contextlib.redirect_stderr(stderr):
+            deploy_gate.served_version("https://app.test")
+        self.assertIn("rollback guard is skipped", stderr.getvalue())
 
     def test_an_apply_of_another_branch_does_not_stand_for_main(self):
         repo = Repository(self)
