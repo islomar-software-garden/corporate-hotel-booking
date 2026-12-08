@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Find the needs-human Dependabot PR whose head the human approved (CHB-213). Stdlib only.
 
-dependabot-auto-merge.yml labels majors, Playwright updates and unknown update types
+dependabot-auto-merge.yml labels unknown update types (majors and Playwright are safe since CHB-262)
 `dependencies:needs-human` and leaves auto-merge off. The human's approval is the decision;
 the merge click adds nothing. dependabot-approved-merge.yml runs this script after the human
 submits a review, and turns auto-merge (squash) on for the PR it prints.

@@ -58,6 +58,14 @@
 - Amended 2026-12-08 (CHB-247): the Consequences line "To refresh a Dependabot PR, comment `@dependabot rebase`" holds for the human only.
   Dependabot refuses that comment from the agent App (CHB-237, #170). Since the merge queue (CHB-222), a Dependabot PR behind `main` needs no refresh:
   the queue tests it on the latest `main`. A conflicting Dependabot PR rebases on its own.
+- Amended 2026-12-08 (CHB-262): major and Playwright updates merge without the human when every required check passes. The human decided it on 2026-12-08.
+  A break after such a merge means a test was missing: the fix adds it at once (`docs/knowledge/dependency-update-breaks-get-a-test.md`).
+  A Playwright update without its image cannot merge: `scripts/check_playwright_image.py` fails the required `e2e` check.
+  A Terraform provider major changes only the pins; Google Cloud changes after the human approves the "Infra apply" run (ADR-48ca).
+  An unknown or missing update type still needs the human. `range_update_type` and `lockfile_update_type` also answer "unknown"
+  for another package that moves, an install script, or a file from outside the registry: those are supply-chain guards, not update types.
+  The 14-day cooldown for majors stays. `update_risks` and the "Classify the update" step changed together;
+  `scripts/tests/test_dependabot_auto_merge_classify.py` runs that step's jq program so the two cannot drift apart.
 
 ## Context
 
@@ -152,7 +160,8 @@ These run as steps of the `backend`, `frontend` and `e2e` jobs, so auto-merge wa
 - Trigger: `pull_request`, not `pull_request_target`. The job runs only when the PR author is `dependabot[bot]`.
 - `dependabot/fetch-metadata` classifies every dependency in the PR:
   - Safe: patch and minor updates, 0.x included (CHB-206), and GitHub Actions commit bumps without a version.
-  - Needs a human: majors, Playwright, and updates without a known type.
+  - Since CHB-262, majors and Playwright are safe too.
+  - Needs a human: updates without a known type.
 - Safe PRs get auto-merge (squash) and an approval from a GitHub App token.
 - The workflow enables auto-merge only when the `main` ruleset requires `backend`, `frontend`, `e2e`, `supply-chain` and `dependency-review` (CHB-214).
   Without required checks, auto-merge would merge before CI.
@@ -208,8 +217,8 @@ Every Dependabot PR therefore waited for the human, auto-merge or not.
   - the API lists every commit of the PR (`pulls/{n}/commits` stops at 250);
   - the update is safe. `update_risks` classifies it from the `updated-dependencies` trailer Dependabot writes in each commit message.
     Every commit must carry the same trailer. Safe: patch, minor (0.x included, CHB-206), and GitHub Actions bumps without an update type (ecosystem from the `dependabot/<ecosystem>/` branch name).
-    Needs the human: majors, Playwright, an unknown or missing update type, a trailer that does not parse.
-    The rules mirror `dependabot-auto-merge.yml`. Without this, a major would merge with one approval from anyone, because the label is advisory.
+    Needs the human: an unknown or missing update type, a trailer that does not parse. Majors and Playwright are safe since CHB-262.
+    The rules mirror `dependabot-auto-merge.yml`. Without this, an unknown update would merge with one approval from anyone, because the label is advisory.
     Dependabot omits `update-type` for requirement-range updates (PR #2), so those need the human.
     CHB-95 (security updates) reuses `update_risks`: a security fix merges unattended only if it is safe by these rules.
 - A change to release-age settings needs the human even from Dependabot:
