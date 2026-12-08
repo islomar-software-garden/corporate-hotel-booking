@@ -117,7 +117,7 @@ class PlainWordsTest(unittest.TestCase):
         self.text = summarize(PLAN, sha="abc1234", run_url="https://example.invalid/run/1")
 
     def test_opens_with_a_plain_summary_of_the_counts(self):
-        self.assertIn("would create 3 new things, edit 1 existing thing and delete 2 things in Google Cloud", self.text)
+        self.assertIn("would create 2 new things, edit 1 existing thing, replace 1 thing (delete and create again) and delete 1 thing in Google Cloud", self.text)
 
     def test_says_nothing_changes_before_the_human_applies(self):
         self.assertIn("Nothing changes in Google Cloud until the human applies it", self.text)
@@ -128,7 +128,7 @@ class PlainWordsTest(unittest.TestCase):
         )
 
     def test_the_summary_comes_before_the_table(self):
-        self.assertLess(self.text.index("would create"), self.text.index("| Resource |"))
+        self.assertLess(self.text.index("In plain words"), self.text.index("| Resource |"))
 
     def test_a_single_update_reads_naturally(self):
         text = summarize(
@@ -168,13 +168,20 @@ class PlainWordsTest(unittest.TestCase):
 
     def test_a_replace_alone_creates_deletes_and_warns(self):
         text = summarize({"resource_changes": [change("google_storage_bucket.s", "delete", "create")]}, sha="s", run_url="u")
-        self.assertIn("would create 1 new thing and delete 1 thing in Google Cloud.", text)
-        self.assertIn("**Warning: 1 thing would be deleted.", text)
+        self.assertIn("would replace 1 thing (delete and create again) in Google Cloud.", text)
+        self.assertIn("**Warning: 1 thing would be deleted. Whatever it holds or allows is lost.**", text)
 
     def test_unexplained_actions_do_not_read_as_no_change(self):
         text = summarize({"resource_changes": [change("a.b", "forget")]}, sha="s", run_url="u")
         self.assertNotIn("changes nothing", text)
-        self.assertIn("1 thing with an action this comment cannot explain", text)
+        self.assertIn("1 thing has an action this comment cannot explain", text)
+
+    def test_an_unexplained_action_next_to_an_update_is_named(self):
+        plan = {"resource_changes": [change("google_project_service.b", "update"), change("a.b", "forget")]}
+        text = summarize(plan, sha="s", run_url="u")
+        self.assertIn("would edit 1 existing thing in Google Cloud.", text)
+        self.assertIn("1 thing has an action this comment cannot explain", text)
+        self.assertNotIn("Nothing is created or deleted", text)
 
     def test_a_plan_without_a_destroy_has_no_warning(self):
         text = summarize({"resource_changes": [change("google_service_account.a", "create")]}, sha="s", run_url="u")

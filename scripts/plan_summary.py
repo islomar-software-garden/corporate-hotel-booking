@@ -115,34 +115,42 @@ def things(count: int, adjective: str = "") -> str:
     return f"{count} {adjective}{noun}"
 
 
-def plain_summary(add: int, change: int, destroy: int, unexplained: int) -> list[str]:
-    """The counts as a sentence, and what the human does next. Only called when something changes."""
-    if not (add or change or destroy):
-        return [
-            f"In plain words: Terraform reports {things(unexplained)} with an action this comment cannot explain. "
-            "Read the table below before merging."
-        ]
+def plain_summary(actions: Counter[str]) -> list[str]:
+    """The changes as one sentence per kind, and what the human does next. Only called when something changes.
+
+    A replace is one thing deleted and created again, not two things as in Terraform's counts.
+    """
+    unexplained = sum(n for action, n in actions.items() if action not in ACTION_MEANINGS)
     parts = []
-    if add:
-        parts.append(f"create {things(add, 'new ')}")
-    if change:
-        parts.append(f"edit {things(change, 'existing ')}")
-    if destroy:
-        parts.append(f"delete {things(destroy)}")
-    sentence = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
-    first = f"In plain words: after the merge, this PR would {sentence} in Google Cloud."
-    if not add and not destroy:
-        first += " Nothing is created or deleted."
+    if actions["create"]:
+        parts.append(f"create {things(actions['create'], 'new ')}")
+    if actions["update"]:
+        parts.append(f"edit {things(actions['update'], 'existing ')}")
+    if actions["replace"]:
+        parts.append(f"replace {things(actions['replace'])} (delete and create again)")
+    if actions["delete"]:
+        parts.append(f"delete {things(actions['delete'])}")
+    sentences = []
+    if parts:
+        joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+        sentences.append(f"After the merge, this PR would {joined} in Google Cloud.")
+        if not (actions["create"] or actions["replace"] or actions["delete"] or unexplained):
+            sentences.append("Nothing is created or deleted.")
+    if unexplained:
+        verb = "has" if unexplained == 1 else "have"
+        sentences.append(f"{things(unexplained)} {verb} an action this comment cannot explain: read the table below.")
     lines = [
-        first,
+        "In plain words: " + " ".join(sentences),
         "",
         "Nothing changes in Google Cloud until the human applies it. "
         f"After the merge, on an up-to-date `main`: {APPLY_STEPS}.",
     ]
-    if destroy:
+    lost = actions["delete"] + actions["replace"]
+    if lost:
+        holds = "Whatever it holds or allows is lost." if lost == 1 else "Whatever they hold or allow is lost."
         lines += [
             "",
-            f"**Warning: {things(destroy)} would be deleted. Whatever they hold or allow is lost.** "
+            f"**Warning: {things(lost)} would be deleted. {holds}** "
             "A delete is almost always a branch that is behind `main`. Read the rows in bold before merging.",
         ]
     return lines
@@ -159,7 +167,6 @@ def counts(actions: Iterable[str]) -> tuple[int, int, int]:
 def summarize(plan: dict[str, Any], *, sha: str, run_url: str) -> str:
     found = changes(plan)
     add, change, destroy = counts(action for _, action, _ in found)
-    unexplained = sum(1 for _, action, _ in found if action not in ACTION_MEANINGS)
     lines = [
         MARKER,
         "## Terraform plan: `infra/gcp`",
@@ -168,7 +175,7 @@ def summarize(plan: dict[str, Any], *, sha: str, run_url: str) -> str:
         "",
     ]
     if found:
-        lines += [*plain_summary(add, change, destroy, unexplained), ""]
+        lines += [*plain_summary(Counter(action for _, action, _ in found)), ""]
         lines += ["| Resource | Action | What it means |", "|---|---|---|"]
         lines += [
             f"| `{address}` | {action} | {meaning(resource_type, action)} |"
