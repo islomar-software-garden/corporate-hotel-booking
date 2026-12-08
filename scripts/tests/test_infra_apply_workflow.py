@@ -26,6 +26,11 @@ class InfraApplyWorkflowTest(unittest.TestCase):
         cls.plan = job_block(cls.text, "plan")
         cls.apply = job_block(cls.text, "apply")
 
+    def test_every_step_runs_bash_with_pipefail(self):
+        # `shell: bash` runs `bash -eo pipefail`; the default `bash -e` lets `script | tee` hide a failing script.
+        self.assertRegex(self.text, r"(?m)^defaults:\n  run:\n(?:    #.*\n)*    shell: bash$")
+        self.assertNotRegex(self.text, r"(?m)^\s+shell: (?!bash$)")
+
     def test_only_the_apply_job_runs_in_the_infra_apply_environment(self):
         self.assertRegex(self.apply, r"(?m)^    environment: infra-apply$")
         self.assertNotIn("environment:", self.plan)

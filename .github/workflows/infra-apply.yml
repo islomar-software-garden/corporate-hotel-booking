@@ -40,6 +40,11 @@ env:
   # Same check as ci.yml and terraform-plan.yml: the linux_amd64 line of terraform_<version>_SHA256SUMS.
   TERRAFORM_SHA256: 4638628058e71a55212b1c563712eac03b902128f40740f3dc8174df12135061 # 1.17.1 linux_amd64
 
+defaults:
+  run:
+    # bash, not the default `bash -e`: pipefail, so a failing summary before `| tee` fails its step.
+    shell: bash
+
 jobs:
   plan:
     runs-on: ubuntu-latest
