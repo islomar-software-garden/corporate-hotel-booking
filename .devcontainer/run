@@ -141,7 +141,7 @@ def github_ranges(cache: Path, *, now: float | None = None, fetch: Fetch = _fetc
         age = time.strftime("%Y-%m-%d %H:%M", time.localtime(cache.stat().st_mtime))
         print(f"run: GitHub's address ranges could not be fetched ({cause}); using the cache from {age}", file=sys.stderr)
         return cache
-    raise RangesError(f"run: GitHub's address ranges could not be fetched ({cause}), and there is no cache younger than 7 days.{_reset_hint(headers)}")
+    raise RangesError(f"run: GitHub's address ranges could not be fetched ({cause}), and there is no cache younger than {META_FALLBACK_MAX_AGE // 86400} days.{_reset_hint(headers)}")
 
 
 def image_tag(context: Path = HERE) -> str:
