@@ -61,6 +61,10 @@ DENIED = [
 
 ALLOWED = [
     "make check",
+    "make test-backend FILE=tests/test_health.py",
+    "make test-backend-typescript FILE=tests/health.test.ts",
+    "make test-frontend FILE=src/App.test.tsx",
+    ".devcontainer/run make test-backend FILE=tests/test_health.py",
     "make test",
     "make -C /repo check",
     "pytest tests/test_booking.py",
@@ -120,9 +124,10 @@ class MatcherTest(unittest.TestCase):
         why = hook.reason("uv run pytest") or ""
 
         self.assertIn("full suite", why)
-        self.assertIn("pytest tests/test_x.py", why)
+        self.assertIn("make test-backend FILE=tests/test_x.py", why)
+        self.assertIn("make test-backend-typescript FILE=tests/x.test.ts", why)
+        self.assertIn("make test-frontend FILE=src/x.test.tsx", why)
         self.assertIn("-k", why)
-        self.assertIn("npx vitest run src/x.test.ts", why)
         self.assertIn("-p 'test_x.py'", why)
         self.assertIn("make check", why)
 

@@ -54,8 +54,10 @@ UNITTEST_FILTERS = ("-k", "-p", "--pattern")
 
 REASON = (
     "Blocked: `{run}` runs the full suite. While iterating, run the related tests only: "
-    "`.devcontainer/run bash -c 'cd backend && uv run pytest tests/test_x.py'` or `... uv run pytest -k name`, "
-    "`.devcontainer/run bash -c 'cd frontend && npx vitest run src/x.test.ts'`, "
+    "`.devcontainer/run make test-backend FILE=tests/test_x.py`, "
+    "`.devcontainer/run make test-backend-typescript FILE=tests/x.test.ts`, "
+    "`.devcontainer/run make test-frontend FILE=src/x.test.tsx`, "
+    "or `.devcontainer/run bash -c 'cd backend && uv run pytest -k name'`, "
     "`python3 -I -m unittest discover -s factory/tests -p 'test_x.py'`. "
     "`.devcontainer/run make check` runs the full suite before every commit (CLAUDE.md)."
 )
