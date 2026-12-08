@@ -117,8 +117,8 @@ Human steps, about 5 minutes:
    `secret-tool store --label="chb-factory 1Password service account" service chb-factory key op-service-account-token`
    Paste the token at the `Password:` prompt.
 3. Check, in your terminal from any folder:
-   `~/workspace/corporate-hotel-booking-software-factory/factory/bin/jira view CHB-97` exits 0, and
-   `~/workspace/corporate-hotel-booking-software-factory/factory/bin/as-agent gh api /rate_limit --jq .rate.limit` prints a number.
+   `~/workspace/corporate-hotel-booking/factory/bin/jira view CHB-97` exits 0, and
+   `~/workspace/corporate-hotel-booking/factory/bin/as-agent gh api /rate_limit --jq .rate.limit` prints a number.
 4. If a leak was the reason, tell Claude, so it checks where the token appeared.
 5. Tell Claude in the chat: "token rotated". Claude writes the date on the rotation ticket and creates the next yearly rotation ticket.
 
@@ -780,7 +780,7 @@ The comment asks the human to react 👍 if the verdict is right and 👎 if not
 `make review-agreement` counts those reactions on merged PRs and prints the stage 1 exit of ADR-ea8c:
 
 ```sh
-make -C ~/workspace/corporate-hotel-booking-software-factory review-agreement
+make -C ~/workspace/corporate-hotel-booking review-agreement
 ```
 
 | File | Role |

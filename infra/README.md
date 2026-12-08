@@ -91,7 +91,7 @@ It removes GitHub and Google credentials from the environment and keeps `.terraf
 Run it alone:
 
 ```sh
-python3 -I ~/workspace/corporate-hotel-booking-software-factory/scripts/check_guard_tests.py
+python3 -I ~/workspace/corporate-hotel-booking/scripts/check_guard_tests.py
 ```
 
 ### Move the `github` state to the bucket
@@ -106,16 +106,16 @@ Never run `init -reconfigure` here: it starts an empty state in the bucket and l
 1. Update `main` and back up the local state outside the repository:
 
    ```sh
-   git -C ~/workspace/corporate-hotel-booking-software-factory switch main
-   git -C ~/workspace/corporate-hotel-booking-software-factory pull --ff-only
-   cp -p ~/workspace/corporate-hotel-booking-software-factory/infra/github/terraform.tfstate ~/chb-github-terraform.tfstate.pre-gcs
+   git -C ~/workspace/corporate-hotel-booking switch main
+   git -C ~/workspace/corporate-hotel-booking pull --ff-only
+   cp -p ~/workspace/corporate-hotel-booking/infra/github/terraform.tfstate ~/chb-github-terraform.tfstate.pre-gcs
    ```
 
 2. Copy the state to the bucket. Answer `yes` when Terraform asks to copy the existing state:
 
    ```sh
    export GOOGLE_OAUTH_ACCESS_TOKEN="$(CLOUDSDK_ACTIVE_CONFIG_NAME=chb gcloud auth print-access-token)"
-   cd ~/workspace/corporate-hotel-booking-software-factory && terraform -chdir=infra/github init -migrate-state
+   cd ~/workspace/corporate-hotel-booking && terraform -chdir=infra/github init -migrate-state
    ```
 
 3. Check that the bucket holds the state. The list shows `gs://chb-factory-a92932-tfstate/github/default.tfstate`:
@@ -129,15 +129,15 @@ Never run `init -reconfigure` here: it starts an empty state in the bucket and l
    ```sh
    export GOOGLE_OAUTH_ACCESS_TOKEN="$(CLOUDSDK_ACTIVE_CONFIG_NAME=chb gcloud auth print-access-token)"
    export GITHUB_TOKEN="$(gh auth token)"
-   cd ~/workspace/corporate-hotel-booking-software-factory && terraform -chdir=infra/github plan
+   cd ~/workspace/corporate-hotel-booking && terraform -chdir=infra/github plan
    ```
 
 5. Only when steps 3 and 4 pass, delete the local copies.
    Delete these three files and nothing else. Leave every file under `infra/gcp/` alone:
 
    ```sh
-   rm -f ~/workspace/corporate-hotel-booking-software-factory/infra/github/terraform.tfstate
-   rm -f ~/workspace/corporate-hotel-booking-software-factory/infra/github/terraform.tfstate.backup
+   rm -f ~/workspace/corporate-hotel-booking/infra/github/terraform.tfstate
+   rm -f ~/workspace/corporate-hotel-booking/infra/github/terraform.tfstate.backup
    rm ~/chb-github-terraform.tfstate.pre-gcs
    ```
 
