@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -278,6 +279,15 @@ class MainTest(unittest.TestCase):
         self.assertNotIn("::error::", summary.read_text(encoding="utf-8"))
 
     def test_the_served_version_comes_from_the_health_answer(self):
+        def answering(body: bytes):
+            return mock.patch.object(deploy_gate.urllib.request, "urlopen", return_value=io.BytesIO(body))
+
+        with answering(b'{"status": "ok", "version": "abc123"}') as opened:
+            self.assertEqual(deploy_gate.served_version("https://app.test/"), "abc123")
+        self.assertEqual(opened.call_args.args[0], "https://app.test/api/health")
+        for body in (b'{"version": 5}', b'["abc123"]', b"not json"):
+            with self.subTest(body=body), answering(body):
+                self.assertIsNone(deploy_gate.served_version("https://app.test"))
         self.assertIsNone(deploy_gate.served_version(""))
         self.assertIsNone(deploy_gate.served_version("http://127.0.0.1:9"))
 

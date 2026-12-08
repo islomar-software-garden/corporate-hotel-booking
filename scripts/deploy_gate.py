@@ -146,10 +146,10 @@ def run_check(repo_dir: str, repo: str, sha: str, gh: Gh = gh_api, served: Calla
         fallback = 'find its "Infra apply" run in the Actions tab, or apply it locally (infra/README.md)'
         try:
             runs = gh(f"repos/{repo}/actions/workflows/infra-apply.yml/runs?head_sha={commit}&per_page=1")
-        except subprocess.CalledProcessError:
+            found = runs.get("workflow_runs") or []
+            return found[0]["html_url"] if found else fallback
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, KeyError, AttributeError, IndexError):
             return fallback
-        found = runs.get("workflow_runs") or []
-        return found[0]["html_url"] if found else fallback
 
     ok, message = check(repo_dir, sha, applied, run_url, deployed)
     return (0 if ok else 1), message
