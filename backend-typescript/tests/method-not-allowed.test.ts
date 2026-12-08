@@ -2,10 +2,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import Fastify from "fastify";
 import { afterEach, expect, test } from "vitest";
 
 import { createApp } from "../src/app.ts";
 import { HttpStatus } from "../src/http-status.ts";
+import { recordRouteMethods } from "../src/method-not-allowed.ts";
 
 const folders: string[] = [];
 
@@ -78,4 +80,33 @@ test("with the frontend build, a static path answers 405 to a write, like Python
   expect(write.statusCode).toBe(HttpStatus.METHOD_NOT_ALLOWED);
   expect(write.headers.allow).toBe("GET, HEAD");
   expect(read.statusCode).toBe(HttpStatus.OK);
+});
+
+test("routes with parameters, in a prefixed plugin, list every method they serve in Allow", async () => {
+  const app = Fastify();
+  const routeMethods = recordRouteMethods(app);
+  await app.register(
+    async (bookings) => {
+      bookings.get("/bookings/:id", async () => ({}));
+      bookings.post("/bookings/:id", async () => ({}));
+    },
+    { prefix: "/api" },
+  );
+  routeMethods.answerUnservedMethods();
+
+  const wrong = await app.inject({ method: "DELETE", url: "/api/bookings/42" });
+  const served = await app.inject({ method: "POST", url: "/api/bookings/42" });
+
+  expect(wrong.statusCode).toBe(HttpStatus.METHOD_NOT_ALLOWED);
+  expect(wrong.headers.allow).toBe("GET, HEAD, POST");
+  expect(served.statusCode).toBe(HttpStatus.OK);
+});
+
+test("with the frontend build, OPTIONS on a static path answers 405", async () => {
+  const app = await createApp({ staticDir: await staticFolder() });
+
+  const response = await app.inject({ method: "OPTIONS", url: "/assets/app.js" });
+
+  expect(response.statusCode).toBe(HttpStatus.METHOD_NOT_ALLOWED);
+  expect(response.headers.allow).toBe("GET, HEAD");
 });

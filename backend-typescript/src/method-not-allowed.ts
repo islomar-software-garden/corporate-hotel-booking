@@ -10,37 +10,45 @@ import type { FastifyInstance, HTTPMethods } from "fastify";
 
 import { HttpStatus, reasonPhrase } from "./http-status.ts";
 
-/** Call before the first route: it records the methods of every route registered after it. */
-export function recordRouteMethods(app: FastifyInstance): Map<string, Set<string>> {
-  const methods = new Map<string, Set<string>>();
-  app.addHook("onRoute", (route) => {
-    const served = methods.get(route.url) ?? new Set<string>();
-    for (const method of [route.method].flat()) served.add(method.toUpperCase());
-    methods.set(route.url, served);
-  });
-  return methods;
+export interface RouteMethods {
+  /** Call after the last route. It stops recording, so its own routes are not recorded. */
+  answerUnservedMethods: () => void;
 }
 
-/** Call after the last route. */
-export function answerUnservedMethods(
-  app: FastifyInstance,
-  served: Map<string, Set<string>>,
-): void {
-  for (const [url, methods] of [...served]) {
-    const allow = [...methods].sort(byUsualOrder).join(", ");
-    const others = app.supportedMethods.filter((method) => !methods.has(method)) as HTTPMethods[];
-    if (others.length === 0) continue;
-    app.route({
-      method: others,
-      url,
-      onRequest: async (_request, reply) =>
-        reply
-          .code(HttpStatus.METHOD_NOT_ALLOWED)
-          .header("allow", allow)
-          .send({ detail: reasonPhrase(HttpStatus.METHOD_NOT_ALLOWED) }),
-      handler: async () => undefined,
-    });
-  }
+/**
+ * Call before the first route: it records the methods of every route registered after it,
+ * in plugins too. `url` is the full path, plugin prefix included, so the 405 route that
+ * `answerUnservedMethods` adds on `app` matches the same requests.
+ */
+export function recordRouteMethods(app: FastifyInstance): RouteMethods {
+  const served = new Map<string, Set<string>>();
+  let recording = true;
+  app.addHook("onRoute", (route) => {
+    if (!recording) return;
+    const methods = served.get(route.url) ?? new Set<string>();
+    for (const method of [route.method].flat()) methods.add(method.toUpperCase());
+    served.set(route.url, methods);
+  });
+  return {
+    answerUnservedMethods: () => {
+      recording = false;
+      for (const [url, methods] of served) {
+        const others = app.supportedMethods.filter((method) => !methods.has(method));
+        if (others.length === 0) continue;
+        const allow = [...methods].sort(byUsualOrder).join(", ");
+        app.route({
+          method: others as HTTPMethods[],
+          url,
+          onRequest: async (_request, reply) =>
+            reply
+              .code(HttpStatus.METHOD_NOT_ALLOWED)
+              .header("allow", allow)
+              .send({ detail: reasonPhrase(HttpStatus.METHOD_NOT_ALLOWED) }),
+          handler: async () => undefined,
+        });
+      }
+    },
+  };
 }
 
 const USUAL_ORDER = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
