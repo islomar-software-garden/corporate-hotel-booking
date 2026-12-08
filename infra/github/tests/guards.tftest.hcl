@@ -214,6 +214,10 @@ run "infra_apply_environment_needs_the_human_and_main" {
     error_message = "Nobody may bypass the review of infra-apply (CHB-251)."
   }
   assert {
+    condition     = github_repository_environment.infra_apply.prevent_self_review == false
+    error_message = "infra-apply allows self-review on purpose: the human's own merges start apply runs, and the human is the only reviewer (CHB-251)."
+  }
+  assert {
     condition     = github_repository_environment.infra_apply.deployment_branch_policy[0].protected_branches == false && github_repository_environment.infra_apply.deployment_branch_policy[0].custom_branch_policies == true && github_repository_environment_deployment_policy.infra_apply_main.branch_pattern == "main"
     error_message = "infra-apply must admit main only (CHB-251)."
   }
