@@ -40,9 +40,13 @@ if [ ! -s "$ranges_file" ]; then
   echo "init-firewall: no GitHub ranges in $ranges_file; start the container with .devcontainer/run" >&2
   exit 1
 fi
+# Each line: an IPv4 range, every octet 0 to 255, prefix /8 to /32. A wider range would open a large
+# part of the internet; GitHub's are /16 or narrower.
 while IFS= read -r cidr; do
-  if ! [[ "$cidr" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$ ]]; then
-    echo "init-firewall: not an IPv4 range in $ranges_file: $cidr" >&2
+  if ! [[ "$cidr" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})/([0-9]{1,2})$ ]] \
+    || ((10#${BASH_REMATCH[1]} > 255 || 10#${BASH_REMATCH[2]} > 255 || 10#${BASH_REMATCH[3]} > 255 || 10#${BASH_REMATCH[4]} > 255)) \
+    || ((10#${BASH_REMATCH[5]} < 8 || 10#${BASH_REMATCH[5]} > 32)); then
+    echo "init-firewall: not an IPv4 range of /8 or narrower in $ranges_file: $cidr" >&2
     exit 1
   fi
   ipset add "$new_set" "$cidr" -exist

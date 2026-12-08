@@ -107,7 +107,7 @@ class FirewallScriptTest(unittest.TestCase):
                 self.assertFalse([c for c in calls if c.startswith("ipset swap")])
 
     def test_a_line_that_is_not_an_ipv4_range_leaves_the_firewall_closed(self) -> None:
-        for bad in ("0.0.0.0/0; rm -rf /", "2a0a:a440::/29", "example.com"):
+        for bad in ("0.0.0.0/0; rm -rf /", "0.0.0.0/0", "1.0.0.0/7", "140.82.300.0/20", "1.2.3.4/33", "2a0a:a440::/29", "example.com"):
             with self.subTest(bad=bad):
                 code, calls = self.run_script("1.2.3.4", ranges=f"140.82.112.0/20\n{bad}\n")
                 self.assertNotEqual(code, 0)

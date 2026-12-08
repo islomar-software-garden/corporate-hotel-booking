@@ -4,12 +4,14 @@ import contextlib
 import importlib.machinery
 import io
 import os
+import subprocess
 import time
 import importlib.util
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 LAUNCHER = ROOT / ".devcontainer" / "run"
@@ -162,6 +164,22 @@ class GithubRangesTest(unittest.TestCase):
                 with contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(self.ranges(now=None), self.cache)
 
+    def test_wide_private_or_special_ranges_are_dropped(self):
+        self.answer = (200, {}, b'{"web":["0.0.0.0/0","1.0.0.0/7","10.0.0.0/8","127.0.0.0/8","140.82.112.0/20"]}')
+        self.assertEqual(self.ranges(now=1000.0).read_text(encoding="utf-8"), "140.82.112.0/20\n")
+
+    def test_the_cache_file_is_readable_by_root_in_the_container(self):
+        self.assertEqual(self.ranges(now=1000.0).stat().st_mode & 0o777, 0o644)
+
+    def test_an_answer_that_is_not_a_json_object_falls_back_to_the_cache(self):
+        self.ranges(now=None)
+        os.utime(self.cache, (1, 1))
+        for body in (b"[]", b'"x"', b"null", b"not json"):
+            with self.subTest(body=body):
+                self.answer = (200, {}, body)
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(self.ranges(now=None), self.cache)
+
     def test_an_answer_without_ipv4_ranges_does_not_replace_the_cache(self):
         self.ranges(now=None)
         os.utime(self.cache, (1, 1))
@@ -169,6 +187,41 @@ class GithubRangesTest(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.ranges(now=None)
         self.assertIn("140.82.112.0/20", self.cache.read_text(encoding="utf-8"))
+
+
+class MainTest(unittest.TestCase):
+    def patched(self, ranges):
+        docker_calls = []
+
+        def fake_run(args, **_kwargs):
+            docker_calls.append(args)
+            return subprocess.CompletedProcess(args, 0)
+
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        top = stack.enter_context(tempfile.TemporaryDirectory())
+        stack.enter_context(mock.patch.object(run, "_git", side_effect=[top, f"{top}/.git"]))
+        stack.enter_context(mock.patch.object(run, "_ensure_image"))
+        stack.enter_context(mock.patch.object(run, "prepare"))
+        stack.enter_context(mock.patch.object(run, "github_ranges", side_effect=ranges))
+        stack.enter_context(mock.patch.object(run.subprocess, "run", side_effect=fake_run))
+        return docker_calls
+
+    def test_no_ranges_and_no_cache_stops_before_docker_with_125(self):
+        calls = self.patched(run.RangesError("run: no cache"))
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            self.assertEqual(run.main(["true"]), 125)
+        self.assertEqual(calls, [])
+        self.assertIn("no cache", stderr.getvalue())
+
+    def test_the_ranges_file_reaches_the_container_read_only(self):
+        calls = self.patched([Path("/home/u/.cache/chb-sandbox/github-ranges.txt")])
+        self.assertEqual(run.main(["true"]), 0)
+        self.assertEqual(len(calls), 1)
+        self.assertIn(
+            f"type=bind,source=/home/u/.cache/chb-sandbox/github-ranges.txt,target={run.RANGES_TARGET},readonly",
+            calls[0],
+        )
 
 
 class HiddenTest(unittest.TestCase):

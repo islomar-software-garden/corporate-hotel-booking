@@ -50,6 +50,8 @@ NODE_VOLUME_PREFIXES = {"frontend": "chb-sandbox-nm-", "backend-typescript": "ch
 # Host folders inside a writable folder that the host runs code from. The container sees an
 # empty tmpfs there; if one did not exist, its appearance after the run stops the launcher.
 HOST_ONLY = ("backend/.venv",)
+# A wider range would let the sandbox reach a large part of the internet; GitHub's are /16 or narrower.
+MIN_PREFIX = 8
 GITHUB_META_URL = "https://api.github.com/meta"
 META_MAX_AGE = 6 * 3600  # GitHub's ranges change rarely
 # Where init-firewall.sh reads the ranges inside the container.
@@ -69,8 +71,10 @@ def ranges_cache() -> Path:
 
 
 def ipv4_ranges(meta: bytes) -> list[str]:
-    """The IPv4 ranges of the web, api and git keys. Anything else in the answer is dropped."""
+    """The public IPv4 ranges of the web, api and git keys, /8 or narrower. Anything else is dropped."""
     data = json.loads(meta)
+    if not isinstance(data, dict):
+        raise ValueError("GitHub's answer is not a JSON object")
     found = set()
     for key in ("web", "api", "git"):
         for value in data.get(key) or []:
@@ -78,7 +82,7 @@ def ipv4_ranges(meta: bytes) -> list[str]:
                 network = ipaddress.ip_network(str(value), strict=False)
             except ValueError:
                 continue
-            if network.version == 4:
+            if network.version == 4 and network.prefixlen >= MIN_PREFIX and network.is_global:
                 found.add(str(network))
     if not found:
         raise ValueError("no IPv4 range in GitHub's answer")
@@ -101,6 +105,8 @@ def _write(path: Path, lines: list[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as handle:
         handle.write("".join(f"{line}\n" for line in lines))
+    # Public data. Root in the container must read it even when it is not the host user (userns-remap).
+    os.chmod(handle.name, 0o644)
     os.replace(handle.name, path)
 
 
