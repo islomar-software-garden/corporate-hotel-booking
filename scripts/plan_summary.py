@@ -29,7 +29,7 @@ import re
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 MARKER = "<!-- chb-terraform-plan -->"
 MAX_LISTED = 100
@@ -87,7 +87,7 @@ def action_of(actions: list[str]) -> str:
     return "+".join(actions)
 
 
-def clean_address(address: str) -> str:
+def clean_cell(address: str) -> str:
     return ADDRESS_FORBIDDEN.sub("?", address)
 
 
@@ -95,11 +95,11 @@ def changes(plan: dict[str, Any]) -> list[tuple[str, str, str]]:
     """Address, action and type of each resource that the plan touches. No-op and read are left out."""
     found = []
     for item in plan.get("resource_changes") or []:
-        action = clean_address(action_of(list((item.get("change") or {}).get("actions") or [])))
+        action = clean_cell(action_of(list((item.get("change") or {}).get("actions") or [])))
         if action in ("no-op", "read", ""):
             continue
-        address = clean_address(str(item.get("address", "?")))
-        found.append((address, action, clean_address(str(item.get("type", "?")))))
+        address = clean_cell(str(item.get("address", "?")))
+        found.append((address, action, clean_cell(str(item.get("type", "?")))))
     return found
 
 
@@ -151,14 +151,14 @@ def plain_summary(actions: Counter[str]) -> list[str]:
         lines += [
             "",
             f"**Warning: {things(lost)} would be deleted. {holds}** "
-            "A delete is almost always a branch that is behind `main`. Read the rows in bold before merging.",
+            "A delete is almost always a branch that is behind `main`. Read the rows in bold before merging. "
+            "`make infra-plan` stops on a delete and names the `ALLOW_DESTROY=...` value to add.",
         ]
     return lines
 
 
-def counts(actions: Iterable[str]) -> tuple[int, int, int]:
+def counts(tally: Counter[str]) -> tuple[int, int, int]:
     """Add, change, destroy as Terraform counts them: a replace is one add and one destroy."""
-    tally = Counter(actions)
     add = tally["create"] + tally["replace"]
     destroy = tally["delete"] + tally["replace"]
     return add, tally["update"], destroy
@@ -167,7 +167,7 @@ def counts(actions: Iterable[str]) -> tuple[int, int, int]:
 def summarize(plan: dict[str, Any], *, sha: str, run_url: str) -> str:
     found = changes(plan)
     tally = Counter(action for _, action, _ in found)
-    add, change, destroy = counts(tally.elements())
+    add, change, destroy = counts(tally)
     lines = [
         MARKER,
         "## Terraform plan: `infra/gcp`",

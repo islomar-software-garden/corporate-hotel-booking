@@ -155,6 +155,9 @@ class PlainWordsTest(unittest.TestCase):
     def test_a_destroy_gets_a_bold_warning_that_names_the_loss(self):
         self.assertIn("**Warning: 2 things would be deleted.", self.text)
 
+    def test_a_destroy_says_infra_plan_asks_for_allow_destroy(self):
+        self.assertIn("names the `ALLOW_DESTROY=...` value to add", self.text)
+
     def test_a_destroy_has_one_warning_only(self):
         self.assertEqual(self.text.count("behind `main`"), 1)
         self.assertEqual(self.text.count("Warning"), 1)
