@@ -57,6 +57,12 @@ DENIED = [
     "vitest run --retry 2",
     "npm --prefix test test",
     "python3 -m unittest discover 2>&1 | tail",
+    "make test-backend",
+    "make test-backend-typescript",
+    "make test-frontend",
+    ".devcontainer/run make test-backend",
+    "make -C /repo test-frontend",
+    "make test-backend FILE=",
 ]
 
 ALLOWED = [
@@ -67,6 +73,8 @@ ALLOWED = [
     ".devcontainer/run make test-backend FILE=tests/test_health.py",
     "make test",
     "make -C /repo check",
+    "make -C /repo test-frontend FILE=src/App.test.tsx",
+    "make test-scripts",
     "pytest tests/test_booking.py",
     "pytest tests/test_booking.py::test_books_a_room",
     "pytest -q tests/",
