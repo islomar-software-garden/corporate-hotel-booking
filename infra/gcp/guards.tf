@@ -38,7 +38,11 @@ locals {
   applier_state_role_list = toset(["roles/storage.admin"])
   applier_project_roles = toset([for b in google_project_iam_member.applier : b.role])
   applier_state_roles   = toset([for b in google_storage_bucket_iam_member.applier_state : b.role])
-  applier_attribute_condition = "assertion.repository_id=='${local.trusted_repository_id}' && assertion.ref=='refs/heads/main' && assertion.environment=='infra-apply'"
+  # The workflow that plans and applies main (CHB-252). It names the repository, so a transfer stops
+  # the CI apply until this and the variable change: it fails closed.
+  infra_apply_workflow_ref    = "islomar-software-garden/corporate-hotel-booking/.github/workflows/infra-apply.yml@refs/heads/main"
+  applier_attribute_condition = "assertion.repository_id=='${local.trusted_repository_id}' && assertion.ref=='refs/heads/main' && assertion.environment=='infra-apply' && assertion.workflow_ref=='${local.infra_apply_workflow_ref}'"
+  planner_main_attribute_condition = "assertion.repository_id=='${local.trusted_repository_id}' && assertion.ref=='refs/heads/main' && assertion.event_name=='push' && assertion.workflow_ref=='${local.infra_apply_workflow_ref}'"
 }
 
 resource "terraform_data" "guards" {
@@ -65,7 +69,11 @@ resource "terraform_data" "guards" {
     }
     precondition {
       condition     = google_iam_workload_identity_pool_provider.github_apply.attribute_condition == local.applier_attribute_condition
-      error_message = "The applier's Workload Identity condition changed. It must be exactly: ${local.applier_attribute_condition} (CHB-251)."
+      error_message = "The applier's Workload Identity condition changed. It must be exactly: ${local.applier_attribute_condition} (CHB-251, CHB-252)."
+    }
+    precondition {
+      condition     = google_iam_workload_identity_pool_provider.github_main_plan.attribute_condition == local.planner_main_attribute_condition
+      error_message = "The planner's main provider condition changed. It must be exactly: ${local.planner_main_attribute_condition} (CHB-252)."
     }
     precondition {
       condition = !contains([

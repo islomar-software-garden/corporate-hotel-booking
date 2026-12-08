@@ -16,6 +16,11 @@
 - Date: 2026-12-08
 - Tickets: CHB-251 (credential and environment), CHB-252 (apply job), CHB-253 (deploy gate), CHB-254 (`infra/github` reminder), CHB-255 (Telegram).
 - Amends: ADR-aae8 (stage 2 of the rollout starts), ADR-3c1f (a second CI identity, this one with write access).
+- Amended 2026-12-08 (CHB-252): the planner's provider trusts `pull_request` runs in `terraform-plan` only, so step 1 cannot use it on `main`.
+  A second provider in the planner pool, `github-main-plan`, trusts `push` runs on `main` of `.github/workflows/infra-apply.yml` only (`assertion.workflow_ref`).
+  It leads to the read-only planner and needs no approval. The applier's condition also requires that `workflow_ref`, so no other workflow on `main` gets its token by naming `infra-apply`.
+  `workflow_ref` names the repository: a transfer stops the CI apply until `guards.tf` and `infra_apply_workflow_ref` change. It fails closed.
+  A run superseded by a newer infra commit fails, so a successful `infra-apply` deployment always means its commit's `infra/gcp` is live.
 
 ## Context
 

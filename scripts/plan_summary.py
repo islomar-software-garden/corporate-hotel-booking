@@ -9,7 +9,9 @@ each in plain words from a fixed map of types and actions (CHB-248). It never re
 an attribute value, and it prints and writes nothing else. Subcommands, all used by
 `.github/workflows/terraform-plan.yml`:
 
-    summary PLAN_JSON BODY_FILE --sha SHA --run-url URL   the PR comment of a plan
+    summary PLAN_JSON BODY_FILE --sha SHA --run-url URL [--stage pr|main]
+                                                          the PR comment of a plan; `main` is the
+                                                          plan before the apply (infra-apply.yml)
     failure BODY_FILE --sha SHA --run-url URL             the PR comment of a failed plan
     errors LOG_FILE                                       print only the `Error:` lines of a log
     state-vars STATE_JSON ENV_FILE                        the two required variables, read from the
@@ -32,6 +34,8 @@ from pathlib import Path
 from typing import Any
 
 MARKER = "<!-- chb-terraform-plan -->"
+# The plan of main before the human approves the apply (CHB-252), a comment of its own on the merged PR.
+MAIN_MARKER = "<!-- chb-terraform-apply -->"
 MAX_LISTED = 100
 MAX_ERROR_LINE = 400
 LISTED_ACTIONS = ("create", "update", "delete", "replace")
@@ -115,7 +119,7 @@ def things(count: int, adjective: str = "") -> str:
     return f"{count} {adjective}{noun}"
 
 
-def plain_summary(actions: Counter[str]) -> list[str]:
+def plain_summary(actions: Counter[str], *, stage: str = "pr", run_url: str = "") -> list[str]:
     """The changes as one sentence per kind, and what the human does next. Only called when something changes.
 
     A replace is one thing deleted and created again, not two things as in Terraform's counts.
@@ -133,27 +137,35 @@ def plain_summary(actions: Counter[str]) -> list[str]:
     sentences = []
     if parts:
         joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
-        sentences.append(f"After the merge, this PR would {joined} in Google Cloud.")
+        opening = "This merge would" if stage == "main" else "After the merge, this PR would"
+        sentences.append(f"{opening} {joined} in Google Cloud.")
         if not (actions["create"] or actions["replace"] or actions["delete"] or unexplained):
             sentences.append("Nothing is created or deleted.")
     if unexplained:
         verb = "has" if unexplained == 1 else "have"
         sentences.append(f"{things(unexplained)} {verb} an action this comment cannot explain: read the table below.")
-    lines = [
-        "In plain words: " + " ".join(sentences),
-        "",
-        "Nothing changes in Google Cloud until the human applies it. "
-        f"After the merge, on an up-to-date `main`: {APPLY_STEPS}.",
-    ]
+    if stage == "main":
+        next_step = f"Nothing changes in Google Cloud until the human approves the `infra-apply` job of [this run]({run_url})."
+    else:
+        next_step = (
+            "Nothing changes in Google Cloud until the human applies it. "
+            f"After the merge, on an up-to-date `main`: {APPLY_STEPS}."
+        )
+    lines = ["In plain words: " + " ".join(sentences), "", next_step]
     lost = actions["delete"] + actions["replace"]
     if lost:
         holds = "Whatever it holds or allows is lost." if lost == 1 else "Whatever they hold or allow is lost."
-        lines += [
-            "",
-            f"**Warning: {things(lost)} would be deleted. {holds}** "
-            "A delete is almost always a branch that is behind `main`. Read the rows in bold before merging. "
-            f"`make -C {REPO} infra-plan` stops on a delete and names the `ALLOW_DESTROY=...` value to add.",
-        ]
+        if stage == "main":
+            advice = (
+                "CI refuses it: the `infra-apply` job applies nothing and prints the local command with `ALLOW_DESTROY`. "
+                "Apply it locally only if every delete is intended."
+            )
+        else:
+            advice = (
+                "A delete is almost always a branch that is behind `main`. Read the rows in bold before merging. "
+                f"`make -C {REPO} infra-plan` stops on a delete and names the `ALLOW_DESTROY=...` value to add."
+            )
+        lines += ["", f"**Warning: {things(lost)} would be deleted. {holds}** {advice}"]
     return lines
 
 
@@ -164,19 +176,20 @@ def counts(tally: Counter[str]) -> tuple[int, int, int]:
     return add, tally["update"], destroy
 
 
-def summarize(plan: dict[str, Any], *, sha: str, run_url: str) -> str:
+def summarize(plan: dict[str, Any], *, sha: str, run_url: str, stage: str = "pr") -> str:
     found = changes(plan)
     tally = Counter(action for _, action, _ in found)
     add, change, destroy = counts(tally)
+    on_main = stage == "main"
     lines = [
-        MARKER,
-        "## Terraform plan: `infra/gcp`",
+        MAIN_MARKER if on_main else MARKER,
+        "## Terraform plan: `infra/gcp` on `main`" if on_main else "## Terraform plan: `infra/gcp`",
         "",
         f"**{add} to add, {change} to change, {destroy} to destroy**",
         "",
     ]
     if found:
-        lines += [*plain_summary(tally), ""]
+        lines += [*plain_summary(tally, stage=stage, run_url=run_url), ""]
         lines += ["| Resource | Action | What it means |", "|---|---|---|"]
         lines += [
             f"| `{address}` | {action} | {meaning(resource_type, action)} |"
@@ -185,7 +198,11 @@ def summarize(plan: dict[str, Any], *, sha: str, run_url: str) -> str:
         if len(found) > MAX_LISTED:
             lines += ["", f"{len(found) - MAX_LISTED} more not listed."]
     else:
-        lines += ["No changes: this PR changes nothing in Google Cloud. The infrastructure matches this branch."]
+        lines += [
+            "No changes: Google Cloud already matches `main`. The `infra-apply` job has nothing to apply."
+            if on_main
+            else "No changes: this PR changes nothing in Google Cloud. The infrastructure matches this branch."
+        ]
     lines += [
         "",
         f"Commit `{sha[:7]}`, [run]({run_url}). Read-only plan (`-lock=false`).",
@@ -256,6 +273,8 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("body_file")
         command.add_argument("--sha", required=True)
         command.add_argument("--run-url", required=True)
+        if name == "summary":
+            command.add_argument("--stage", choices=("pr", "main"), default="pr")
     sub.add_parser("errors").add_argument("log_file")
     state = sub.add_parser("state-vars")
     state.add_argument("state_json")
@@ -275,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::error::{args.command}: the JSON file cannot be read. Nothing is printed from it.")
         return 1
     if args.command == "summary":
-        write_body(args.body_file, summarize(data, sha=args.sha, run_url=args.run_url))
+        write_body(args.body_file, summarize(data, sha=args.sha, run_url=args.run_url, stage=args.stage))
         return 0
     try:
         variables = state_variables(data)
