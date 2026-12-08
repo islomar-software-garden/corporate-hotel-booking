@@ -29,11 +29,15 @@ class SkillSettingsTest(unittest.TestCase):
 
     def test_the_plugins_are_off(self):
         plugins = self.settings.get("enabledPlugins", {})
-        self.assertEqual({k for k in PLUGINS_OFF if plugins.get(k) is False}, PLUGINS_OFF)
+        for key in sorted(PLUGINS_OFF):
+            with self.subTest(plugin=key):
+                self.assertIs(plugins.get(key), False)
 
     def test_the_personal_skills_are_off(self):
         overrides = self.settings.get("skillOverrides", {})
-        self.assertEqual({k for k in SKILLS_OFF if overrides.get(k) == "off"}, SKILLS_OFF)
+        for key in sorted(SKILLS_OFF):
+            with self.subTest(skill=key):
+                self.assertEqual(overrides.get(key), "off")
 
     def test_no_plugin_is_turned_on_here(self):
         # Turning a plugin on in a committed file installs nothing but changes every clone's tools.
