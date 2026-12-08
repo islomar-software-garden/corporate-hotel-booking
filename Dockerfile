@@ -7,6 +7,31 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
+# The TypeScript backend (CHB-229, ADR-8a8a): `docker build --target typescript .`
+# Install scripts stay off: no dependency of the backend needs one (package.json, allowScripts).
+FROM node:24-alpine AS typescript-build
+WORKDIR /app/backend-typescript
+COPY backend-typescript/package.json backend-typescript/package-lock.json backend-typescript/.npmrc ./
+RUN npm ci --ignore-scripts
+COPY backend-typescript/ ./
+RUN npm run build && npm ci --ignore-scripts --omit=dev
+
+FROM node:24-alpine AS typescript
+WORKDIR /app/backend-typescript
+COPY --from=typescript-build /app/backend-typescript/package.json ./
+COPY --from=typescript-build /app/backend-typescript/node_modules ./node_modules
+COPY --from=typescript-build /app/backend-typescript/dist ./dist
+COPY --from=frontend /app/frontend/dist /app/static
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION \
+    STATIC_DIR=/app/static \
+    NODE_ENV=production \
+    PORT=8080
+USER node
+EXPOSE 8080
+CMD ["node", "dist/main.js"]
+
+# The Python backend, the default target: `docker build .` builds it (the last stage).
 FROM python:3.15-slim AS runtime
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \

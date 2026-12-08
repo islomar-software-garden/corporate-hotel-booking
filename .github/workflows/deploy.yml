@@ -21,6 +21,8 @@ concurrency:
 env:
   REGION: ${{ vars.GCP_REGION }}
   IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/chb/app:${{ github.event.workflow_run.head_sha }}
+  # The TypeScript backend (CHB-229, ADR-8a8a): the `typescript` target of the same Dockerfile.
+  IMAGE_TYPESCRIPT: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/chb/app-typescript:${{ github.event.workflow_run.head_sha }}
 
 jobs:
   # CHB-173: `branches: [main]` matches the short name of the triggering ref, so a pushed tag named
@@ -104,6 +106,57 @@ jobs:
       - id: finished
         if: ${{ always() }}
         run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+  # CHB-229 (ADR-8a8a): the TypeScript backend, its own job so that a failure here never hides the
+  # state of the Python deploy or skips its smoke tests. Same deployer, same gate, in parallel.
+  # The service comes from the human's Terraform apply (infra/gcp/cloud_run.tf). Until it exists, the
+  # job skips it with a notice, so a merge before the apply stays green.
+  deploy-typescript:
+    needs: gate
+    if: needs.gate.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Build, push and deploy the TypeScript backend
+        id: typescript
+        env:
+          APP_VERSION: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          # `list` exits 0 with no output when the service is missing, and fails on any other error,
+          # so a permission or API error turns the deploy red instead of skipping it.
+          existing=$(gcloud run services list --region "$REGION" --filter="metadata.name=chb-typescript" --format='value(metadata.name)')
+          if [ -z "$existing" ]; then
+            echo "::notice::The Cloud Run service chb-typescript does not exist yet: the human's make infra-apply creates it (CHB-229). Skipped."
+            exit 0
+          fi
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build --build-arg "APP_VERSION=$APP_VERSION" --target typescript -t "$IMAGE_TYPESCRIPT" .
+          docker push "$IMAGE_TYPESCRIPT"
+          gcloud run deploy chb-typescript --image "$IMAGE_TYPESCRIPT" --region "$REGION" --quiet
+          echo "url=$(gcloud run services describe chb-typescript --region "$REGION" --format='value(status.url)')" >> "$GITHUB_OUTPUT"
+      - name: Check the deployed TypeScript version
+        if: steps.typescript.outputs.url != ''
+        env:
+          TYPESCRIPT_URL: ${{ steps.typescript.outputs.url }}
+          EXPECTED: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          for i in $(seq 1 20); do
+            version=$(curl -fsS "$TYPESCRIPT_URL/api/health" | jq -r .version) && [ "$version" = "$EXPECTED" ] && exit 0
+            sleep 3
+          done
+          echo "Expected version $EXPECTED, got '$version'"; exit 1
 
   smoke:
     needs: [gate, deploy]

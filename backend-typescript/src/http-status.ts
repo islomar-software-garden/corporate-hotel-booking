@@ -5,6 +5,7 @@ import { constants } from "node:http2";
 export const HttpStatus = {
   OK: constants.HTTP_STATUS_OK,
   FOUND: constants.HTTP_STATUS_FOUND,
+  NOT_MODIFIED: constants.HTTP_STATUS_NOT_MODIFIED,
   BAD_REQUEST: constants.HTTP_STATUS_BAD_REQUEST,
   NOT_FOUND: constants.HTTP_STATUS_NOT_FOUND,
   CONFLICT: constants.HTTP_STATUS_CONFLICT,

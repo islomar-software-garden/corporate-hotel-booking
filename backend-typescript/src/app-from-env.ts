@@ -29,7 +29,8 @@ export async function appFromEnv(
     failure = error;
   }
   const logger = { ...loggerOptions(env["GOOGLE_CLOUD_PROJECT"]), ...(stream ? { stream } : {}) };
-  const app = await createApp({ version, limits, telemetry, logger });
+  const staticDir = env["STATIC_DIR"] || undefined;
+  const app = await createApp({ version, limits, telemetry, logger, staticDir });
   if (failure !== undefined) app.log.warn({ err: failure }, "Telemetry is off: setup failed");
   return app;
 }
