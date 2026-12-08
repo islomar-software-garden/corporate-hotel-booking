@@ -196,4 +196,6 @@ jobs:
             exit 0
           fi
           terraform apply -no-color "$out/plan.tfplan" > "$out/apply.log" 2>&1 || fail "terraform apply failed" apply
-          grep -E '^Apply complete!' "$out/apply.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          # terraform's exit code decides the result. The summary line is only shown: a change in its
+          # wording must not turn a successful apply red, which would block the deploy gate (CHB-253).
+          { grep -E '^Apply complete!' "$out/apply.log" || echo "Applied."; } | tee -a "$GITHUB_STEP_SUMMARY"
