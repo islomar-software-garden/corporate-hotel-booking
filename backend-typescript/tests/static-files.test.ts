@@ -88,19 +88,22 @@ test("common build outputs get their content type, not octet-stream", async () =
   // Its own folder: the shared fixture stays as the other tests expect it.
   const folder = mkdtempSync(join(tmpdir(), "chb-types-"));
   const app = await createApp({ staticDir: folder });
-  for (const [name, type] of [
-    ["font.woff", "font/woff"],
-    ["photo.jpg", "image/jpeg"],
-    ["site.webmanifest", "application/manifest+json"],
-    ["module.wasm", "application/wasm"],
-  ] as const) {
-    writeFileSync(join(folder, name), "x");
+  try {
+    for (const [name, type] of [
+      ["font.woff", "font/woff"],
+      ["photo.jpg", "image/jpeg"],
+      ["site.webmanifest", "application/manifest+json"],
+      ["module.wasm", "application/wasm"],
+    ] as const) {
+      writeFileSync(join(folder, name), "x");
 
-    const response = await app.inject({ method: "GET", url: `/${name}` });
+      const response = await app.inject({ method: "GET", url: `/${name}` });
 
-    expect(response.headers["content-type"]).toBe(type);
+      expect(response.headers["content-type"]).toBe(type);
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
-  rmSync(folder, { recursive: true, force: true });
 });
 
 test("a static file carries the security headers", async () => {
