@@ -146,7 +146,7 @@ class PlainWordsTest(unittest.TestCase):
 
     def test_each_row_says_what_the_resource_is_and_what_happens_to_it(self):
         self.assertIn("A robot account that a workflow or the app acts as. Created new. |", self.text)
-        self.assertIn("The running app (the Cloud Run service). Edited in place", self.text)
+        self.assertIn("A running app (a Cloud Run service). Edited in place", self.text)
 
     def test_a_delete_and_a_replace_are_in_bold(self):
         self.assertIn("**Deleted.**", self.text)
@@ -190,6 +190,11 @@ class PlainWordsTest(unittest.TestCase):
     def test_an_unknown_type_says_it_has_no_description(self):
         text = summarize({"resource_changes": [change("google_new_thing.x", "create")]}, sha="s", run_url="u")
         self.assertIn("No plain-words description yet for `google_new_thing`. Created new.", text)
+
+    def test_an_action_cannot_break_the_markdown_table(self):
+        text = summarize({"resource_changes": [change("a.b", "evil|act`")]}, sha="s", run_url="u")
+        self.assertNotIn("evil|", text)
+        self.assertNotIn("act`", text)
 
     def test_a_type_cannot_break_the_markdown_table(self):
         item = change("x.y", "create")

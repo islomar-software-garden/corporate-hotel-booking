@@ -44,24 +44,24 @@ APPLY_STEPS = f"`make -C {REPO} infra-plan`, then `make -C {REPO} infra-apply`"
 # The text comes from the type only, never from an attribute value. A test fails when a type in
 # infra/gcp/*.tf has no entry.
 RESOURCE_DESCRIPTIONS = {
-    "google_artifact_registry_repository": "The store for the app's container images",
-    "google_artifact_registry_repository_iam_member": "A permission on the store for the app's container images",
-    "google_billing_budget": "The monthly spending budget and its alerts",
-    "google_cloud_run_v2_service": "The running app (the Cloud Run service)",
+    "google_artifact_registry_repository": "A store for container images",
+    "google_artifact_registry_repository_iam_member": "A permission on a store for container images",
+    "google_billing_budget": "A spending budget and its alerts",
+    "google_cloud_run_v2_service": "A running app (a Cloud Run service)",
     "google_iam_workload_identity_pool": "A group of GitHub identities that Google Cloud trusts",
     "google_iam_workload_identity_pool_provider": "The rule that decides which GitHub workflows may log in to Google Cloud",
     "google_monitoring_alert_policy": "An alert that emails the human when something goes wrong",
-    "google_monitoring_custom_service": "The app as Google Cloud Monitoring sees it, for its reliability target",
-    "google_monitoring_notification_channel": "Where alerts are sent (the human's email address)",
-    "google_monitoring_slo": "The reliability target of the app",
-    "google_monitoring_uptime_check_config": "The check that calls the live app every few minutes",
+    "google_monitoring_custom_service": "An app as Google Cloud Monitoring sees it, for its reliability target",
+    "google_monitoring_notification_channel": "A place where alerts are sent, such as an email address",
+    "google_monitoring_slo": "A reliability target of an app",
+    "google_monitoring_uptime_check_config": "A check that calls a live app every few minutes",
     "google_project_iam_member": "A permission in the Google Cloud project",
     "google_project_iam_member_remove": "A permission that is kept removed from the Google Cloud project",
     "google_project_service": "A Google Cloud API turned on for the project",
     "google_service_account": "A robot account that a workflow or the app acts as",
     "google_service_account_iam_member": "Who may act as a robot account",
-    "google_storage_bucket": "The storage bucket that holds the Terraform state",
-    "google_storage_bucket_iam_member": "A permission on the storage bucket of the Terraform state",
+    "google_storage_bucket": "A storage bucket for files",
+    "google_storage_bucket_iam_member": "A permission on a storage bucket",
     "terraform_data": "A Terraform check with nothing behind it in Google Cloud",
 }
 ACTION_MEANINGS = {
@@ -95,7 +95,7 @@ def changes(plan: dict[str, Any]) -> list[tuple[str, str, str]]:
     """Address, action and type of each resource that the plan touches. No-op and read are left out."""
     found = []
     for item in plan.get("resource_changes") or []:
-        action = action_of(list((item.get("change") or {}).get("actions") or []))
+        action = clean_address(action_of(list((item.get("change") or {}).get("actions") or [])))
         if action in ("no-op", "read", ""):
             continue
         address = clean_address(str(item.get("address", "?")))
@@ -166,7 +166,8 @@ def counts(actions: Iterable[str]) -> tuple[int, int, int]:
 
 def summarize(plan: dict[str, Any], *, sha: str, run_url: str) -> str:
     found = changes(plan)
-    add, change, destroy = counts(action for _, action, _ in found)
+    tally = Counter(action for _, action, _ in found)
+    add, change, destroy = counts(tally.elements())
     lines = [
         MARKER,
         "## Terraform plan: `infra/gcp`",
@@ -175,7 +176,7 @@ def summarize(plan: dict[str, Any], *, sha: str, run_url: str) -> str:
         "",
     ]
     if found:
-        lines += [*plain_summary(Counter(action for _, action, _ in found)), ""]
+        lines += [*plain_summary(tally), ""]
         lines += ["| Resource | Action | What it means |", "|---|---|---|"]
         lines += [
             f"| `{address}` | {action} | {meaning(resource_type, action)} |"
