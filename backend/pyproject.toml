@@ -44,7 +44,7 @@ addopts = "-q --strict-markers"
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.16.2",
+    "httpx2>=2.17.0",
     "mutmut>=3.9.0",
     "pyright>=1.1.414",
     "pytest>=9.2.0",
