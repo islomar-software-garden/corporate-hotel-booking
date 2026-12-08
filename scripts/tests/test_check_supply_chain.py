@@ -745,6 +745,38 @@ class IndirectUpdateTest(unittest.TestCase):
         verdict = self.decide_222(ref="dependabot/uv/backend-typescript/minimatch-11.0.10")
         self.assertFalse(verdict.ok)
 
+    def test_any_other_change_in_the_lockfile_needs_the_human(self):
+        old = {"node_modules/minimatch": "11.0.9"}
+        new = {"node_modules/minimatch": "11.0.10"}
+        cases = {
+            "another package moves": {"node_modules/glob": "13.0.1"},
+            "a package enters": {"node_modules/evil": "1.0.0"},
+        }
+        for reason, extra in cases.items():
+            with self.subTest(reason):
+                self.assertIsNone(self.npm_type(old, new | extra))
+        document = json.loads(self.lock(new))
+        document["packages"]["node_modules/glob"]["resolved"] = "https://example.com/glob.tgz"
+        lockfiles = {PR222_LOCK: (self.lock(old), json.dumps(document))}
+        self.assertIsNone(lockfile_update_type("minimatch", "11.0.10", "npm_and_yarn", lockfiles))
+
+    def test_unreadable_uv_locks_give_no_type(self):
+        base = UV_LOCK.format(version="2.4.1")
+        no_version = UV_LOCK.format(version="2.4.2").replace('version = "2.4.2"\n', "")
+        two_copies = UV_LOCK.format(version="2.4.2") + UV_LOCK.format(version="2.4.2").split(
+            "\n\n", 1
+        )[1]
+        for reason, head in {
+            "not TOML": "[[package",
+            "a package without a version": no_version,
+            "a package without a name": base.replace('name = "pydantic"\n', ""),
+            "a second copy of every package enters": two_copies,
+        }.items():
+            with self.subTest(reason):
+                self.assertIsNone(
+                    lockfile_update_type("pydantic-core", "2.4.2", "uv", {"uv.lock": (base, head)})
+                )
+
     def test_two_lockfiles_that_change_it_give_no_type(self):
         pair = (PR222_BASE, PR222_HEAD)
         lockfiles = {PR222_LOCK: pair, "frontend/package-lock.json": pair}

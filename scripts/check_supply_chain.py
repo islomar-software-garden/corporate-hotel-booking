@@ -361,20 +361,12 @@ def range_update_type(name: str, version: str, manifests: Manifests) -> str | No
 # Update type of a transitive dependency (CHB-245). Dependabot writes no `update-type` for an
 # `indirect` entry, and only a lockfile changes, so it comes from the lockfile before and after.
 
-# The lockfile each ecosystem writes. A lockfile of another ecosystem never answers.
-LOCKFILE_NAMES = {"npm_and_yarn": "package-lock.json", "uv": "uv.lock"}
+def _npm_lock(name: str, text: str) -> tuple[list[str], object]:
+    """The versions of `name` in a package-lock.json (v2 or v3), one per copy, and the rest.
 
-
-def is_lockfile(path: str) -> bool:
-    """True for the lockfiles lockfile_update_type() reads. gather() reads their content."""
-    return PurePosixPath(path).name in LOCKFILE_NAMES.values()
-
-
-def _npm_versions(name: str, text: str) -> list[str]:
-    """Every version of `name` in a package-lock.json (lockfile v2 or v3), one per copy.
-
-    A copy is a `packages` key that ends in `node_modules/<name>`, nested ones included.
-    Raises SettingsError on another lockfile version, an alias or an entry without a version.
+    A copy is a `packages` key that ends in `node_modules/<name>`, nested ones included. The
+    rest is the document without those copies. Raises SettingsError on another lockfile
+    version, an alias or a copy without a version.
     """
     document = json.loads(text)
     if not isinstance(document, dict) or document.get("lockfileVersion") not in (2, 3):
@@ -382,10 +374,11 @@ def _npm_versions(name: str, text: str) -> list[str]:
     packages = document.get("packages")
     if not isinstance(packages, dict):
         raise SettingsError("no `packages` object")
-    versions = []
+    versions, others = [], {}
     for key, entry in packages.items():
         _, sep, package = key.rpartition("node_modules/")
         if not sep or package != name:
+            others[key] = entry
             continue
         if not isinstance(entry, dict) or entry.get("name", name) != name:
             raise SettingsError(f"{key}: an alias or not an object")
@@ -393,51 +386,59 @@ def _npm_versions(name: str, text: str) -> list[str]:
         if not isinstance(version, str):
             raise SettingsError(f"{key}: no version")
         versions.append(version)
-    return versions
+    return versions, {**document, "packages": others}
 
 
-def _uv_versions(name: str, text: str) -> list[str]:
-    """Every version of `name` in a uv.lock, one per `[[package]]` entry."""
-    packages = tomllib.loads(text).get("package", [])
+def _uv_lock(name: str, text: str) -> tuple[list[str], object]:
+    """The versions of `name` in a uv.lock, one per `[[package]]` entry, and the rest."""
+    document = tomllib.loads(text)
+    packages = document.get("package", [])
     if not isinstance(packages, list):
         raise SettingsError("`package` is not a list")
-    versions = []
+    versions, others = [], []
     for package in packages:
         if not isinstance(package, dict) or not isinstance(package.get("name"), str):
             raise SettingsError("a package without a name")
         if _normalized(package["name"]) != _normalized(name):
+            others.append(package)
             continue
         version = package.get("version")
         if not isinstance(version, str):
             raise SettingsError(f"{package['name']}: no version")
         versions.append(version)
-    return versions
+    return versions, {**document, "package": others}
+
+
+# The lockfile each ecosystem writes, and its reader.
+LOCKFILES = {"npm_and_yarn": ("package-lock.json", _npm_lock), "uv": ("uv.lock", _uv_lock)}
+
+
+def is_lockfile(path: str) -> bool:
+    """True for the lockfiles lockfile_update_type() reads. gather() reads their content."""
+    return PurePosixPath(path).name in {lock_name for lock_name, _ in LOCKFILES.values()}
 
 
 def lockfile_update_type(name: str, version: str, ecosystem: str, lockfiles: Manifests) -> str | None:
     """`major` or `minor` (patch included) for a transitive update, None when it cannot tell.
 
-    Exactly one lockfile of the ecosystem changes the versions of `name`. The trailer's version
-    is the only one that enters, at least one version leaves, and every version that leaves is
-    older. Copies count (a Counter): one of two copies that moves still shows. None means a
-    human decides.
+    The PR changes exactly one lockfile, of its ecosystem, and in it only the copies of `name`:
+    any other package that moves, enters or leaves needs a human. The trailer's version is the
+    only one that enters, at least one version leaves, and every version that leaves is older.
+    Copies count (a Counter): one of two copies that moves still shows. None means a human
+    decides.
     """
-    lock_name = LOCKFILE_NAMES.get(ecosystem)
-    read = _npm_versions if lock_name == "package-lock.json" else _uv_versions
+    if ecosystem not in LOCKFILES or len(lockfiles) != 1:
+        return None
+    lock_name, read = LOCKFILES[ecosystem]
+    [(path, (base, head))] = lockfiles.items()
+    if PurePosixPath(path).name != lock_name or base is None or head is None:
+        return None
     try:
         target = _version(version)
-        changed = []
-        for path, (base, head) in lockfiles.items():
-            if PurePosixPath(path).name != lock_name:
-                continue
-            if base is None or head is None:
-                return None
-            before, after = Counter(read(name, base)), Counter(read(name, head))
-            if before != after:
-                changed.append((before, after))
-        if len(changed) != 1:
+        (old_versions, old_rest), (new_versions, new_rest) = read(name, base), read(name, head)
+        if old_rest != new_rest:
             return None
-        before, after = changed[0]
+        before, after = Counter(old_versions), Counter(new_versions)
         entered = {_version(v) for v in after - before}
         left = [_version(v) for v in before - after]
     except (SettingsError, ValueError):  # JSON and TOML decode errors are ValueErrors

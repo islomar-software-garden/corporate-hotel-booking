@@ -47,7 +47,8 @@
 - Amended 2026-12-08 (CHB-245): a minor or patch update of a transitive (`indirect`) dependency is safe.
   Dependabot writes no update type for it, and only the lockfile changes, so `supply-chain` asked for the human on #222 while auto-merge was already on.
   `lockfile_update_type` in `scripts/check_supply_chain.py` compares the dependency's versions in `package-lock.json` (npm) or `uv.lock` (uv) before and after.
-  Exactly one lockfile of the PR's ecosystem may change them. The version Dependabot names must be the only one that enters, and every version that leaves must be older.
+  The PR must change exactly one lockfile, of its ecosystem, and in it only the copies of that dependency: any other package that moves, enters or leaves needs a human.
+  The version Dependabot names must be the only one that enters, and every version that leaves must be older.
   A version that leaves with another first number needs a human. So does a lockfile it cannot read, an npm alias, a pre-release, or a copy added with none removed.
 
 ## Context
