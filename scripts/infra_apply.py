@@ -10,8 +10,11 @@ apply. Subcommands:
     check PLAN_JSON --expected DIGEST       print `apply` or `nothing`; exit 1 with the reason when
                                             the plan differs, deletes, replaces, changes the budget,
                                             or has an action this script does not know
-    newer SHA LATEST [--run-url URL]        print `go` when SHA is the latest commit on main that
-                                            changed infra/gcp, else `skip` and the newer commit
+    newer SHA LATEST CHANGED [--run-url URL]
+                                            print `go` when no commit on main after SHA changed
+                                            infra/gcp (CHANGED: how many infra/gcp files differ
+                                            between SHA and main), else `skip` and LATEST, the
+                                            newest commit on main that changed infra/gcp
 
 Deletes, replaces and budget changes stay a local apply by the human (`make infra-plan`, then
 `make infra-apply`; `scripts/infra_guard.py`). After that apply, a re-run of the job plans no
@@ -29,9 +32,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from plan_summary import changes  # noqa: E402
+from plan_summary import REPO, changes  # noqa: E402
 
-REPO = "~/workspace/corporate-hotel-booking"
 APPLIES = ("create", "update")
 # The applier has no role on the billing account (ADR-48ca): the human applies a budget change.
 LOCAL_ONLY_TYPES = ("google_billing_budget",)
@@ -89,16 +91,23 @@ def decide(plan: dict[str, Any], expected: str) -> str:
     return "apply"
 
 
-def newer(sha: str, latest: str, run_url: str) -> str | None:
-    """None when SHA is the latest infra commit on main; else the message that names the newer one."""
-    if not latest:
-        raise Refused("The latest commit on main that changed infra/gcp is unknown. Nothing is applied.")
-    if latest == sha:
+def newer(sha: str, latest: str, changed: str, run_url: str) -> str | None:
+    """None when no commit on main after SHA changed infra/gcp; else the message that names the newer one.
+
+    SHA is the head of the push. Its own commit need not touch infra/gcp: a merge-queue batch or a
+    multi-commit push runs once, for its head. So the question is what changed after SHA, not
+    whether SHA is the latest infra commit.
+    """
+    if not changed.isdigit():
+        raise Refused("What changed in infra/gcp on main after this commit is unknown. Nothing is applied.")
+    if int(changed) == 0:
         return None
+    if not latest:
+        raise Refused("A newer commit on main changed infra/gcp, but it cannot be named. Nothing is applied.")
     where = f": {run_url}" if run_url else ""
     return (
         f"Commit {latest[:7]} on main changed infra/gcp after {sha[:7]}. "
-        f"Applying {sha[:7]} would undo it, so this run applies nothing. The run of {latest[:7]} applies both{where}"
+        f"Applying {sha[:7]} would undo it, so this run applies nothing. The run of the push that holds {latest[:7]} applies both{where}"
     )
 
 
@@ -116,11 +125,12 @@ def main(argv: list[str] | None = None) -> int:
     order = sub.add_parser("newer")
     order.add_argument("sha")
     order.add_argument("latest")
+    order.add_argument("changed")
     order.add_argument("--run-url", default="")
     args = parser.parse_args(argv)
     try:
         if args.command == "newer":
-            message = newer(args.sha, args.latest, args.run_url)
+            message = newer(args.sha, args.latest, args.changed, args.run_url)
             if message:
                 print(f"::notice::{message}")
             print("skip" if message else "go")

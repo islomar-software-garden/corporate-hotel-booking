@@ -96,16 +96,25 @@ class DecideTest(unittest.TestCase):
 
 class NewerTest(unittest.TestCase):
     def test_a_newer_infra_commit_skips_the_apply_and_names_its_run(self):
-        message = infra_apply.newer("a" * 40, "b" * 40, "https://github.com/o/r/actions/runs/9")
+        message = infra_apply.newer("a" * 40, "b" * 40, "2", "https://github.com/o/r/actions/runs/9")
         self.assertIn("bbbbbbb", message)
         self.assertIn("https://github.com/o/r/actions/runs/9", message)
 
     def test_the_latest_infra_commit_goes_on(self):
-        self.assertIsNone(infra_apply.newer("a" * 40, "a" * 40, ""))
+        self.assertIsNone(infra_apply.newer("a" * 40, "a" * 40, "0", ""))
 
-    def test_an_unknown_latest_commit_stops_rather_than_applies(self):
+    def test_a_head_commit_outside_infra_gcp_goes_on(self):
+        # A batch: an earlier commit of the push changed infra/gcp, the head did not. Nothing came after.
+        self.assertIsNone(infra_apply.newer("a" * 40, "c" * 40, "0", ""))
+
+    def test_an_unknown_change_count_stops_rather_than_applies(self):
+        for changed in ("", "x"):
+            with self.subTest(changed=changed), self.assertRaises(infra_apply.Refused):
+                infra_apply.newer("a" * 40, "b" * 40, changed, "")
+
+    def test_an_unnamed_newer_commit_stops(self):
         with self.assertRaises(infra_apply.Refused):
-            infra_apply.newer("a" * 40, "", "")
+            infra_apply.newer("a" * 40, "", "1", "")
 
 
 class MainTest(unittest.TestCase):
@@ -141,8 +150,8 @@ class MainTest(unittest.TestCase):
         self.assertEqual((code, out.strip()), (0, infra_apply.fingerprint(plan(SERVICE))))
 
     def test_newer_prints_skip_or_go(self):
-        self.assertEqual(self.run_main("newer", "a" * 40, "a" * 40)[1].strip(), "go")
-        code, out = self.run_main("newer", "a" * 40, "b" * 40, "--run-url", "https://x/runs/1")
+        self.assertEqual(self.run_main("newer", "a" * 40, "a" * 40, "0")[1].strip(), "go")
+        code, out = self.run_main("newer", "a" * 40, "b" * 40, "1", "--run-url", "https://x/runs/1")
         self.assertEqual((code, out.strip().splitlines()[-1]), (0, "skip"))
 
 

@@ -135,12 +135,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          latest=$(gh api "repos/$REPO/commits?sha=main&path=infra/gcp&per_page=1" --jq '.[0].sha // empty')
+          # How many infra/gcp files changed on main after this run's commit, and the newest such commit.
+          changed=$(gh api "repos/$REPO/compare/$GITHUB_SHA...main" --jq '[(.files // [])[].filename | select(startswith("infra/gcp/"))] | length' || echo "")
+          latest=$(gh api "repos/$REPO/commits?sha=main&path=infra/gcp&per_page=1" --jq '.[0].sha // empty' || echo "")
           run_url=""
-          if [ -n "$latest" ] && [ "$latest" != "$GITHUB_SHA" ]; then
-            run_url=$(gh api "repos/$REPO/actions/workflows/infra-apply.yml/runs?head_sha=$latest" --jq '.workflow_runs[0].html_url // empty')
+          if [ "$changed" != "0" ] && [ -n "$latest" ]; then
+            run_url=$(gh api "repos/$REPO/actions/workflows/infra-apply.yml/runs?head_sha=$latest" --jq '.workflow_runs[0].html_url // empty' || echo "")
           fi
-          decision=$(python3 -I scripts/infra_apply.py newer "$GITHUB_SHA" "$latest" --run-url "$run_url")
+          decision=$(python3 -I scripts/infra_apply.py newer "$GITHUB_SHA" "$latest" "$changed" --run-url "$run_url") || { echo "$decision"; exit 1; }
           echo "$decision"
           if [ "$(echo "$decision" | tail -n 1)" != "go" ]; then
             echo "::error::Nothing applied: a newer infra commit supersedes this one."
