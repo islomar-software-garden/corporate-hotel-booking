@@ -29,7 +29,7 @@ import re
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 MARKER = "<!-- chb-terraform-plan -->"
 MAX_LISTED = 100
@@ -37,7 +37,8 @@ MAX_ERROR_LINE = 400
 LISTED_ACTIONS = ("create", "update", "delete", "replace")
 ADDRESS_FORBIDDEN = re.compile(r'[^A-Za-z0-9_.\[\]"/:@=-]')
 ERROR_LINE = re.compile(r"^[│╷╵\s]*(Error: .*)$")
-APPLY_COMMAND = "make -C ~/workspace/corporate-hotel-booking infra-apply"
+REPO = "~/workspace/corporate-hotel-booking"
+APPLY_STEPS = f"`make -C {REPO} infra-plan`, then `make -C {REPO} infra-apply`"
 
 # CHB-248: what each resource type is, in plain words, for a reader who does not know Terraform.
 # The text comes from the type only, never from an attribute value. A test fails when a type in
@@ -114,10 +115,13 @@ def things(count: int, adjective: str = "") -> str:
     return f"{count} {adjective}{noun}"
 
 
-def plain_summary(add: int, change: int, destroy: int) -> list[str]:
-    """The counts as a sentence, and what the human does next."""
+def plain_summary(add: int, change: int, destroy: int, unexplained: int) -> list[str]:
+    """The counts as a sentence, and what the human does next. Only called when something changes."""
     if not (add or change or destroy):
-        return ["This PR changes nothing in Google Cloud."]
+        return [
+            f"In plain words: Terraform reports {things(unexplained)} with an action this comment cannot explain. "
+            "Read the table below before merging."
+        ]
     parts = []
     if add:
         parts.append(f"create {things(add, 'new ')}")
@@ -132,20 +136,21 @@ def plain_summary(add: int, change: int, destroy: int) -> list[str]:
     lines = [
         first,
         "",
-        f"Nothing changes in Google Cloud until the human applies it, after the merge: `{APPLY_COMMAND}`.",
+        "Nothing changes in Google Cloud until the human applies it. "
+        f"After the merge, on an up-to-date `main`: {APPLY_STEPS}.",
     ]
     if destroy:
         lines += [
             "",
             f"**Warning: {things(destroy)} would be deleted. Whatever they hold or allow is lost.** "
-            "Read the rows in bold before merging.",
+            "A delete is almost always a branch that is behind `main`. Read the rows in bold before merging.",
         ]
     return lines
 
 
-def counts(found: list[tuple[str, str]]) -> tuple[int, int, int]:
+def counts(actions: Iterable[str]) -> tuple[int, int, int]:
     """Add, change, destroy as Terraform counts them: a replace is one add and one destroy."""
-    tally = Counter(action for _, action in found)
+    tally = Counter(actions)
     add = tally["create"] + tally["replace"]
     destroy = tally["delete"] + tally["replace"]
     return add, tally["update"], destroy
@@ -153,17 +158,17 @@ def counts(found: list[tuple[str, str]]) -> tuple[int, int, int]:
 
 def summarize(plan: dict[str, Any], *, sha: str, run_url: str) -> str:
     found = changes(plan)
-    add, change, destroy = counts([(address, action) for address, action, _ in found])
+    add, change, destroy = counts(action for _, action, _ in found)
+    unexplained = sum(1 for _, action, _ in found if action not in ACTION_MEANINGS)
     lines = [
         MARKER,
         "## Terraform plan: `infra/gcp`",
         "",
         f"**{add} to add, {change} to change, {destroy} to destroy**",
         "",
-        *plain_summary(add, change, destroy),
-        "",
     ]
     if found:
+        lines += [*plain_summary(add, change, destroy, unexplained), ""]
         lines += ["| Resource | Action | What it means |", "|---|---|---|"]
         lines += [
             f"| `{address}` | {action} | {meaning(resource_type, action)} |"
@@ -171,13 +176,11 @@ def summarize(plan: dict[str, Any], *, sha: str, run_url: str) -> str:
         ]
         if len(found) > MAX_LISTED:
             lines += ["", f"{len(found) - MAX_LISTED} more not listed."]
-        if destroy:
-            lines += ["", "A destroy or replace is almost always a branch that is behind `main`. Check before merging."]
     else:
-        lines += ["No changes. The infrastructure matches this branch."]
+        lines += ["No changes: this PR changes nothing in Google Cloud. The infrastructure matches this branch."]
     lines += [
         "",
-        f"Commit `{sha[:7]}`, [run]({run_url}). Read-only plan (`-lock=false`): nothing is applied.",
+        f"Commit `{sha[:7]}`, [run]({run_url}). Read-only plan (`-lock=false`).",
         "Attribute values are not shown: this repository is public (ADR-3c1f).",
     ]
     return "\n".join(lines)

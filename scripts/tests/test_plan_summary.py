@@ -121,7 +121,11 @@ class PlainWordsTest(unittest.TestCase):
 
     def test_says_nothing_changes_before_the_human_applies(self):
         self.assertIn("Nothing changes in Google Cloud until the human applies it", self.text)
-        self.assertIn("make -C ~/workspace/corporate-hotel-booking infra-apply", self.text)
+        self.assertIn(
+            "`make -C ~/workspace/corporate-hotel-booking infra-plan`, "
+            "then `make -C ~/workspace/corporate-hotel-booking infra-apply`",
+            self.text,
+        )
 
     def test_the_summary_comes_before_the_table(self):
         self.assertLess(self.text.index("would create"), self.text.index("| Resource |"))
@@ -151,6 +155,27 @@ class PlainWordsTest(unittest.TestCase):
     def test_a_destroy_gets_a_bold_warning_that_names_the_loss(self):
         self.assertIn("**Warning: 2 things would be deleted.", self.text)
 
+    def test_a_destroy_has_one_warning_only(self):
+        self.assertEqual(self.text.count("behind `main`"), 1)
+        self.assertEqual(self.text.count("Warning"), 1)
+
+    def test_create_and_update_without_a_delete(self):
+        plan = {"resource_changes": [change("google_service_account.a", "create"), change("google_project_service.b", "update")]}
+        text = summarize(plan, sha="s", run_url="u")
+        self.assertIn("would create 1 new thing and edit 1 existing thing in Google Cloud.", text)
+        self.assertNotIn("Nothing is created or deleted", text)
+        self.assertNotIn("Warning", text)
+
+    def test_a_replace_alone_creates_deletes_and_warns(self):
+        text = summarize({"resource_changes": [change("google_storage_bucket.s", "delete", "create")]}, sha="s", run_url="u")
+        self.assertIn("would create 1 new thing and delete 1 thing in Google Cloud.", text)
+        self.assertIn("**Warning: 1 thing would be deleted.", text)
+
+    def test_unexplained_actions_do_not_read_as_no_change(self):
+        text = summarize({"resource_changes": [change("a.b", "forget")]}, sha="s", run_url="u")
+        self.assertNotIn("changes nothing", text)
+        self.assertIn("1 thing with an action this comment cannot explain", text)
+
     def test_a_plan_without_a_destroy_has_no_warning(self):
         text = summarize({"resource_changes": [change("google_service_account.a", "create")]}, sha="s", run_url="u")
         self.assertNotIn("Warning", text)
@@ -174,7 +199,7 @@ class PlainWordsTest(unittest.TestCase):
 
     def test_a_plan_without_changes_says_so_in_plain_words(self):
         text = summarize({}, sha="s", run_url="u")
-        self.assertIn("This PR changes nothing in Google Cloud.", text)
+        self.assertIn("this PR changes nothing in Google Cloud.", text)
 
 
 class FailureCommentTest(unittest.TestCase):
