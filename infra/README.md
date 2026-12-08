@@ -169,6 +169,11 @@ Each push updates that comment.
 Pull requests from forks and pull requests without an `infra/gcp/` change do not run it.
 It never applies.
 
+The job runs in the GitHub environment `terraform-plan` (CHB-246, CHB-175).
+Each run waits for the human's approval in the pull request's Checks tab ("Review deployments"), and the comment appears only after that approval.
+`plan` is not a required check: a run that waits does not block a merge.
+`scripts/tests/test_terraform_plan_workflow.py` fails when the job loses the environment.
+
 The comment shows:
 
 - the count of resources to add, change and destroy (a replace counts as one add and one destroy);
