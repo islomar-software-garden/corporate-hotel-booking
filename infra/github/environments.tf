@@ -59,3 +59,29 @@ resource "github_repository_environment" "terraform_plan" {
     users = [966013] # the human's GitHub user ID, which a change of login keeps
   }
 }
+
+# The apply of infra/gcp on main (CHB-251, CHB-252). The applier credential (infra/gcp/applier.tf) trusts only tokens of this
+# environment on main, so every apply needs the human's approval. Main only: a pull request cannot enter it.
+# Self-review is allowed: the human's own merges start runs too, and the human is the only reviewer.
+resource "github_repository_environment" "infra_apply" {
+  repository  = local.repository
+  environment = "infra-apply"
+
+  can_admins_bypass   = false
+  prevent_self_review = false
+
+  reviewers {
+    users = [966013] # the human's GitHub user ID, which a change of login keeps
+  }
+
+  deployment_branch_policy {
+    protected_branches     = false
+    custom_branch_policies = true
+  }
+}
+
+resource "github_repository_environment_deployment_policy" "infra_apply_main" {
+  repository     = local.repository
+  environment    = github_repository_environment.infra_apply.environment
+  branch_pattern = "main"
+}

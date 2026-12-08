@@ -196,3 +196,25 @@ run "repository_topics_fit_github_and_name_the_community" {
     error_message = "codurance, corporate-hotel-booking and kata were removed on the human's request (CHB-186)."
   }
 }
+
+# CHB-251: the applier credential is reachable only through this environment on main, so each apply needs the human.
+run "infra_apply_environment_needs_the_human_and_main" {
+  command = plan
+
+  assert {
+    condition     = github_repository_environment.infra_apply.environment == "infra-apply"
+    error_message = "The environment must be named infra-apply: the applier's condition in infra/gcp names it (CHB-251)."
+  }
+  assert {
+    condition     = try(tolist(github_repository_environment.infra_apply.reviewers[0].users), []) == tolist([966013])
+    error_message = "The human must be the only required reviewer of infra-apply (CHB-251)."
+  }
+  assert {
+    condition     = github_repository_environment.infra_apply.can_admins_bypass == false
+    error_message = "Nobody may bypass the review of infra-apply (CHB-251)."
+  }
+  assert {
+    condition     = github_repository_environment.infra_apply.deployment_branch_policy[0].custom_branch_policies == true && github_repository_environment_deployment_policy.infra_apply_main.branch_pattern == "main"
+    error_message = "infra-apply must admit main only (CHB-251)."
+  }
+}

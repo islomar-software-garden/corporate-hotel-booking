@@ -14,6 +14,7 @@
 
 - Status: accepted
 - Date: 2026-11-06
+- Amended 2026-12-08 (CHB-251): stage 2 of the rollout starts. CI applies `infra/gcp` on `main` behind the human's approval; `infra/github` stays a local apply. See [ADR-48ca](ADR-48ca-ci-applies-infra-gcp-behind-approval.md).
 
 ## Context
 

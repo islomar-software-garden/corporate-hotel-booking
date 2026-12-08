@@ -59,6 +59,20 @@ override_resource {
     member = "serviceAccount:github-planner@chb-factory-a92932.iam.gserviceaccount.com"
   }
 }
+# The applier (CHB-251): known names at plan time, as for the planner.
+override_resource {
+  target          = google_iam_workload_identity_pool.github_apply
+  override_during = plan
+  values          = { name = "projects/1027266991110/locations/global/workloadIdentityPools/github-apply" }
+}
+override_resource {
+  target          = google_service_account.applier
+  override_during = plan
+  values = {
+    name   = "projects/chb-factory-a92932/serviceAccounts/github-applier@chb-factory-a92932.iam.gserviceaccount.com"
+    member = "serviceAccount:github-applier@chb-factory-a92932.iam.gserviceaccount.com"
+  }
+}
 override_resource { target = google_project_iam_member.deployer_run_developer }
 override_resource { target = google_artifact_registry_repository_iam_member.deployer_writer }
 override_resource { target = google_service_account_iam_member.deployer_acts_as_runtime }
@@ -97,6 +111,23 @@ run "all_guards_pass" {
   assert {
     condition     = google_service_account_iam_member.github_pr_impersonates_planner_by_id.service_account_id == google_service_account.planner.name
     error_message = "The planner's ID binding must be on the planner."
+  }
+  # CHB-251: the applier trusts main, the infra-apply environment and the repository ID, in its own pool.
+  assert {
+    condition     = google_iam_workload_identity_pool_provider.github_apply.attribute_condition == "assertion.repository_id=='1447565814' && assertion.ref=='refs/heads/main' && assertion.environment=='infra-apply'"
+    error_message = "The applier's condition must trust the repository ID, main and the infra-apply environment only (CHB-251)."
+  }
+  assert {
+    condition     = google_service_account_iam_member.github_apply_impersonates_applier_by_id.member == "principalSet://iam.googleapis.com/projects/1027266991110/locations/global/workloadIdentityPools/github-apply/attribute.repository_id/1447565814"
+    error_message = "The applier's ID binding must trust the repository ID in the applier pool."
+  }
+  assert {
+    condition     = google_service_account_iam_member.github_apply_impersonates_applier_by_id.service_account_id == google_service_account.applier.name
+    error_message = "The applier's ID binding must be on the applier."
+  }
+  assert {
+    condition     = !contains(keys(google_project_iam_member.applier), "roles/owner") && !contains(keys(google_project_iam_member.applier), "roles/editor")
+    error_message = "The applier must hold neither roles/owner nor roles/editor."
   }
 }
 
@@ -207,6 +238,71 @@ run "planner_provider_in_the_deployer_pool_fails_the_plan" {
 
   variables {
     planner_pool_id = "github"
+  }
+
+  expect_failures = [terraform_data.guards]
+}
+
+run "applier_with_owner_fails_the_plan" {
+  command = plan
+
+  variables {
+    applier_project_roles = [
+      "roles/artifactregistry.admin", "roles/iam.serviceAccountAdmin", "roles/iam.serviceAccountUser",
+      "roles/iam.workloadIdentityPoolAdmin", "roles/monitoring.admin", "roles/resourcemanager.projectIamAdmin",
+      "roles/run.admin", "roles/serviceusage.serviceUsageAdmin", "roles/owner",
+    ]
+  }
+
+  expect_failures = [terraform_data.guards]
+}
+
+run "applier_without_write_on_the_state_fails_the_plan" {
+  command = plan
+
+  variables {
+    applier_state_roles = ["roles/storage.objectViewer"]
+  }
+
+  expect_failures = [terraform_data.guards]
+}
+
+run "applier_condition_without_the_environment_fails_the_plan" {
+  command = plan
+
+  # Without the environment, any workflow on main gets the applier token with no approval (CHB-251).
+  variables {
+    applier_environment = ""
+  }
+
+  expect_failures = [terraform_data.guards]
+}
+
+run "applier_condition_on_another_branch_fails_the_plan" {
+  command = plan
+
+  variables {
+    applier_ref = "refs/heads/develop"
+  }
+
+  expect_failures = [terraform_data.guards]
+}
+
+run "applier_provider_in_the_deployer_pool_fails_the_plan" {
+  command = plan
+
+  variables {
+    applier_pool_id = "github"
+  }
+
+  expect_failures = [terraform_data.guards]
+}
+
+run "applier_provider_in_the_planner_pool_fails_the_plan" {
+  command = plan
+
+  variables {
+    applier_pool_id = "github-pr"
   }
 
   expect_failures = [terraform_data.guards]

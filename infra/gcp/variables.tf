@@ -80,3 +80,42 @@ variable "planner_pool_id" {
   type        = string
   default     = "github-pr"
 }
+
+variable "applier_project_roles" {
+  description = "Project roles of the infra applier (CHB-251). guards.tf requires exactly local.applier_role_list."
+  type        = set(string)
+  default = [
+    "roles/artifactregistry.admin",
+    "roles/iam.serviceAccountAdmin",
+    "roles/iam.serviceAccountUser",
+    "roles/iam.workloadIdentityPoolAdmin",
+    "roles/monitoring.admin",
+    "roles/resourcemanager.projectIamAdmin",
+    "roles/run.admin",
+    "roles/serviceusage.serviceUsageAdmin",
+  ]
+}
+
+variable "applier_state_roles" {
+  description = "Roles of the infra applier on the state bucket (CHB-251). guards.tf requires exactly roles/storage.admin."
+  type        = set(string)
+  default     = ["roles/storage.admin"]
+}
+
+variable "applier_ref" {
+  description = "The only ref the applier trusts. guards.tf requires refs/heads/main (CHB-251)."
+  type        = string
+  default     = "refs/heads/main"
+}
+
+variable "applier_environment" {
+  description = "The only GitHub environment the applier trusts. guards.tf requires infra-apply (CHB-251)."
+  type        = string
+  default     = "infra-apply"
+}
+
+variable "applier_pool_id" {
+  description = "Pool of the applier provider. guards.tf requires a pool of its own (CHB-251)."
+  type        = string
+  default     = "github-apply"
+}
