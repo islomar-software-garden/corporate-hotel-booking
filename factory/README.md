@@ -135,6 +135,8 @@ factory/bin/as-agent git push -u origin CHB-71-agent-token
 factory/bin/as-agent gh pr create --fill
 ```
 
+as-agent and `triage-review` turn every bare `CHB-<n>` in a PR body, a comment or a `gh api` `body` field into a link to Jira; titles stay plain (`factory/jira_links.py`, CHB-257).
+
 ### Auto-merge on agent PRs
 
 `factory/bin/as-agent gh pr create` (or `gh pr new`) enables auto-merge (squash) on the PR it opens (CHB-120).

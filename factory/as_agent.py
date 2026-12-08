@@ -27,6 +27,11 @@ Scratch folders (CHB-138): when an input file (`-F`, `--file`, `--body-file`) si
 Code scratchpad without a `CHB-<n>` folder, the script warns on stderr and runs the command anyway.
 Parallel agents that share one scratch folder overwrite each other's files.
 
+Jira links (CHB-257): in `gh pr create|new|edit|comment`, the body (`--body`, `-b`, `--body-file`,
+`-F`) has every bare `CHB-<n>` turned into a link to Jira (jira_links.py). A body file is not changed:
+the rewritten text goes to a temporary file. `gh api` fields named `body` (`-f body=...`,
+`-F body=@file`) get the same rewrite. Titles stay as they are: GitHub does not render links there.
+
 Environment overrides:
 - AGENT_APP_CLIENT_ID: the App's client ID (public).
 - AGENT_NO_AUTO_MERGE=1: open a PR without auto-merge.
@@ -54,6 +59,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python3 -I does not add it
 
+import jira_links  # noqa: E402
 import op_service_account  # noqa: E402
 
 CLIENT_ID = "Iv23li3OLZUlWY7ZMLdr"
@@ -238,6 +244,71 @@ def scratch_warning(argv: list[str]) -> str | None:
     return None
 
 
+PR_BODY_COMMANDS = ("create", "new", "edit", "comment")
+BODY_TEXT = ("--body", "-b")
+BODY_FILE = ("--body-file", "-F")
+API_FIELDS = ("-f", "--raw-field", "-F", "--field")
+
+
+def _linked_file(path: str, tmp: Path) -> str:
+    """A temporary copy of `path` with linked keys. `-` (stdin) and unreadable paths stay as they are."""
+    if path == "-":
+        return path
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return path
+    copy = tmp / f"body-{len(list(tmp.iterdir()))}.md"
+    copy.write_text(jira_links.linkify(text), encoding="utf-8")
+    return str(copy)
+
+
+def _linked_field(field: str, tmp: Path) -> str:
+    """`body=TEXT` or `body=@FILE` of `gh api`, with linked keys. Other fields stay as they are."""
+    name, sep, value = field.partition("=")
+    if not sep or name != "body":
+        return field
+    if value.startswith("@"):
+        return f"{name}=@{_linked_file(value[1:], tmp)}"
+    return f"{name}={jira_links.linkify(value)}"
+
+
+def linkify_argv(argv: list[str], tmp: Path) -> list[str]:
+    """argv with every PR or comment body sent to GitHub carrying Jira links. Titles are not touched."""
+    if not argv or os.path.basename(argv[0]) != "gh" or len(argv) < 2:
+        return argv
+    pr_body = argv[1] == "pr" and len(argv) >= 3 and argv[2] in PR_BODY_COMMANDS
+    api = argv[1] == "api"
+    if not (pr_body or api):
+        return argv
+    texts, files = (BODY_TEXT, BODY_FILE) if pr_body else ((), ())
+    out = list(argv)
+    i = 2
+    while i < len(out):
+        arg = out[i]
+        if i + 1 < len(out) and arg in texts:
+            out[i + 1] = jira_links.linkify(out[i + 1])
+            i += 2
+            continue
+        if i + 1 < len(out) and arg in files:
+            out[i + 1] = _linked_file(out[i + 1], tmp)
+            i += 2
+            continue
+        if api and i + 1 < len(out) and arg in API_FIELDS:
+            out[i + 1] = _linked_field(out[i + 1], tmp)
+            i += 2
+            continue
+        name, sep, value = arg.partition("=")
+        if sep and pr_body and name == "--body":
+            out[i] = f"{name}={jira_links.linkify(value)}"
+        elif sep and pr_body and name == "--body-file":
+            out[i] = f"{name}={_linked_file(value, tmp)}"
+        elif sep and api and name in ("--raw-field", "--field"):
+            out[i] = f"{name}={_linked_field(value, tmp)}"
+        i += 1
+    return out
+
+
 def auto_merge_skip_reason(argv: list[str], env: Mapping[str, str]) -> str | None:
     """Why this `gh pr create` gets no auto-merge, or None when it gets it."""
     if env.get(OPT_OUT_VARIABLE) == "1":
@@ -260,12 +331,17 @@ def run(
     out: Any = None,
     err: Any = None,
 ) -> int:
-    """Run argv with env. After `gh pr create`, enable auto-merge (squash) on the new PR."""
+    """Run argv with env, bodies linked to Jira. After `gh pr create`, enable auto-merge (squash) on the new PR."""
     out = out or sys.stdout
     err = err or sys.stderr
     warning = scratch_warning(argv)
     if warning:
         print(warning, file=err)
+    with tempfile.TemporaryDirectory(prefix="as-agent-") as tmp:
+        return _run(linkify_argv(argv, Path(tmp)), env, runner, out, err)
+
+
+def _run(argv: list[str], env: Mapping[str, str], runner: Callable[..., Any], out: Any, err: Any) -> int:
     if not _is_pr_create(argv):
         return runner(argv, env=env, check=False).returncode
     skip = auto_merge_skip_reason(argv, env)
