@@ -38,10 +38,11 @@ class DeployWorkflowTest(unittest.TestCase):
         self.python = job_block(text, "deploy")
         self.deploy = job_block(text, "deploy-typescript")
 
-    def test_runs_in_its_own_job_after_the_gate_so_python_and_smoke_never_wait_on_it(self):
+    def test_runs_in_its_own_job_in_the_production_environment_so_python_and_smoke_never_wait_on_it(self):
         self.assertNotIn("typescript", self.python.lower())
         self.assertRegex(self.deploy, r"(?m)^    needs: gate$")
-        self.assertNotRegex(self.deploy, r"(?m)^    environment:")
+        # The deployer credential and a public service: behind the production environment, like `deploy`.
+        self.assertRegex(self.deploy, r"(?m)^    environment:\n      name: production$")
         self.assertNotIn("deploy-typescript", job_block(DEPLOY.read_text(), "smoke"))
 
     def test_logs_docker_in_to_the_registry_before_the_push(self):
