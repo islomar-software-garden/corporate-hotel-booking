@@ -68,7 +68,7 @@ ACTION_MEANINGS = {
     "create": "Created new.",
     "update": "Edited in place: it is not deleted, but what it does may change at once.",
     "delete": "**Deleted.** What it holds or allows is gone.",
-    "replace": "**Deleted, then created again.** It is missing for a moment, and what it held is lost.",
+    "replace": "**Deleted, then created again.** Anything stored in it is lost.",
 }
 STATE_VARIABLES = (
     ("TF_VAR_billing_account", "google_billing_budget.monthly", ("billing_account",)),
@@ -87,8 +87,8 @@ def action_of(actions: list[str]) -> str:
     return "+".join(actions)
 
 
-def clean_cell(address: str) -> str:
-    return CELL_FORBIDDEN.sub("?", address)
+def clean_cell(text: str) -> str:
+    return CELL_FORBIDDEN.sub("?", text)
 
 
 def changes(plan: dict[str, Any]) -> list[tuple[str, str, str]]:
