@@ -3,8 +3,9 @@
 
 The repository is public. A plan holds attribute values, and the state holds more: the alert
 address and the billing account ID, for example (ADR-3c1f, Consequences). This script reads the
-JSON of a plan (`terraform show -json <planfile>`) and keeps two things: the counts of resources
-to add, change and destroy, and the address and action of each changed resource. It never reads
+JSON of a plan (`terraform show -json <planfile>`) and keeps three things: the counts of resources
+to add, change and destroy, and the address, action and type of each changed resource. It explains
+each in plain words from a fixed map of types and actions (CHB-248). It never reads
 an attribute value, and it prints and writes nothing else. Subcommands, all used by
 `.github/workflows/terraform-plan.yml`:
 
@@ -36,6 +37,38 @@ MAX_ERROR_LINE = 400
 LISTED_ACTIONS = ("create", "update", "delete", "replace")
 ADDRESS_FORBIDDEN = re.compile(r'[^A-Za-z0-9_.\[\]"/:@=-]')
 ERROR_LINE = re.compile(r"^[│╷╵\s]*(Error: .*)$")
+APPLY_COMMAND = "make -C ~/workspace/corporate-hotel-booking infra-apply"
+
+# CHB-248: what each resource type is, in plain words, for a reader who does not know Terraform.
+# The text comes from the type only, never from an attribute value. A test fails when a type in
+# infra/gcp/*.tf has no entry.
+RESOURCE_DESCRIPTIONS = {
+    "google_artifact_registry_repository": "The store for the app's container images",
+    "google_artifact_registry_repository_iam_member": "A permission on the store for the app's container images",
+    "google_billing_budget": "The monthly spending budget and its alerts",
+    "google_cloud_run_v2_service": "The running app (the Cloud Run service)",
+    "google_iam_workload_identity_pool": "A group of GitHub identities that Google Cloud trusts",
+    "google_iam_workload_identity_pool_provider": "The rule that decides which GitHub workflows may log in to Google Cloud",
+    "google_monitoring_alert_policy": "An alert that emails the human when something goes wrong",
+    "google_monitoring_custom_service": "The app as Google Cloud Monitoring sees it, for its reliability target",
+    "google_monitoring_notification_channel": "Where alerts are sent (the human's email address)",
+    "google_monitoring_slo": "The reliability target of the app",
+    "google_monitoring_uptime_check_config": "The check that calls the live app every few minutes",
+    "google_project_iam_member": "A permission in the Google Cloud project",
+    "google_project_iam_member_remove": "A permission that is kept removed from the Google Cloud project",
+    "google_project_service": "A Google Cloud API turned on for the project",
+    "google_service_account": "A robot account that a workflow or the app acts as",
+    "google_service_account_iam_member": "Who may act as a robot account",
+    "google_storage_bucket": "The storage bucket that holds the Terraform state",
+    "google_storage_bucket_iam_member": "A permission on the storage bucket of the Terraform state",
+    "terraform_data": "A Terraform check with nothing behind it in Google Cloud",
+}
+ACTION_MEANINGS = {
+    "create": "Created new.",
+    "update": "Edited in place: it keeps working while it changes.",
+    "delete": "**Deleted.** What it holds or allows is gone.",
+    "replace": "**Deleted, then created again.** It is missing for a moment, and what it held is lost.",
+}
 STATE_VARIABLES = (
     ("TF_VAR_billing_account", "google_billing_budget.monthly", ("billing_account",)),
     ("TF_VAR_alert_email", "google_monitoring_notification_channel.email", ("labels", "email_address")),
@@ -57,15 +90,57 @@ def clean_address(address: str) -> str:
     return ADDRESS_FORBIDDEN.sub("?", address)
 
 
-def changes(plan: dict[str, Any]) -> list[tuple[str, str]]:
-    """Address and action of each resource that the plan touches. No-op and read are left out."""
+def changes(plan: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """Address, action and type of each resource that the plan touches. No-op and read are left out."""
     found = []
     for item in plan.get("resource_changes") or []:
         action = action_of(list((item.get("change") or {}).get("actions") or []))
         if action in ("no-op", "read", ""):
             continue
-        found.append((clean_address(str(item.get("address", "?"))), action))
+        address = clean_address(str(item.get("address", "?")))
+        found.append((address, action, clean_address(str(item.get("type", "?")))))
     return found
+
+
+def meaning(resource_type: str, action: str) -> str:
+    """What the resource is and what the action does to it, in plain words."""
+    what = RESOURCE_DESCRIPTIONS.get(resource_type)
+    what = f"{what}." if what else f"No plain-words description yet for `{resource_type}`."
+    return f"{what} {ACTION_MEANINGS.get(action, f'Terraform action `{action}`.')}"
+
+
+def things(count: int, adjective: str = "") -> str:
+    noun = "thing" if count == 1 else "things"
+    return f"{count} {adjective}{noun}"
+
+
+def plain_summary(add: int, change: int, destroy: int) -> list[str]:
+    """The counts as a sentence, and what the human does next."""
+    if not (add or change or destroy):
+        return ["This PR changes nothing in Google Cloud."]
+    parts = []
+    if add:
+        parts.append(f"create {things(add, 'new ')}")
+    if change:
+        parts.append(f"edit {things(change, 'existing ')}")
+    if destroy:
+        parts.append(f"delete {things(destroy)}")
+    sentence = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    first = f"In plain words: after the merge, this PR would {sentence} in Google Cloud."
+    if not add and not destroy:
+        first += " Nothing is created or deleted."
+    lines = [
+        first,
+        "",
+        f"Nothing changes in Google Cloud until the human applies it, after the merge: `{APPLY_COMMAND}`.",
+    ]
+    if destroy:
+        lines += [
+            "",
+            f"**Warning: {things(destroy)} would be deleted. Whatever they hold or allow is lost.** "
+            "Read the rows in bold before merging.",
+        ]
+    return lines
 
 
 def counts(found: list[tuple[str, str]]) -> tuple[int, int, int]:
@@ -78,17 +153,22 @@ def counts(found: list[tuple[str, str]]) -> tuple[int, int, int]:
 
 def summarize(plan: dict[str, Any], *, sha: str, run_url: str) -> str:
     found = changes(plan)
-    add, change, destroy = counts(found)
+    add, change, destroy = counts([(address, action) for address, action, _ in found])
     lines = [
         MARKER,
         "## Terraform plan: `infra/gcp`",
         "",
         f"**{add} to add, {change} to change, {destroy} to destroy**",
         "",
+        *plain_summary(add, change, destroy),
+        "",
     ]
     if found:
-        lines += ["| Resource | Action |", "|---|---|"]
-        lines += [f"| `{address}` | {action} |" for address, action in found[:MAX_LISTED]]
+        lines += ["| Resource | Action | What it means |", "|---|---|---|"]
+        lines += [
+            f"| `{address}` | {action} | {meaning(resource_type, action)} |"
+            for address, action, resource_type in found[:MAX_LISTED]
+        ]
         if len(found) > MAX_LISTED:
             lines += ["", f"{len(found) - MAX_LISTED} more not listed."]
         if destroy:
