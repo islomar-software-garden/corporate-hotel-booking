@@ -29,6 +29,7 @@ flowchart TD
     dam["dependabot-auto-merge.yml<br/>classify-dependabot-update"]
     gate{"Required checks<br/>backend, frontend, e2e, supply-chain, triage, dependency-review<br/>and code-owner review on CODEOWNERS paths"}
     asagent["as-agent gh pr create"]
+    queue["Merge queue (merge_group)<br/>ci.yml again on the latest main"]
     merge["Squash merge into main"]
     cimain["ci.yml on main<br/>every job"]
     deploy["deploy.yml (Deploy)<br/>deploy, then smoke, then record"]
@@ -41,11 +42,12 @@ flowchart TD
     pr -- "Dependabot PRs only" --> dam
     rt -- "workflow_run, file taken from main" --> rv
     rv -. "check review, shadow mode, not required" .-> merge
-    dam -. "enables auto-merge on safe updates" .-> merge
-    asagent -. "enables auto-merge on agent PRs" .-> merge
+    dam -. "enables auto-merge on safe updates" .-> queue
+    asagent -. "enables auto-merge on agent PRs" .-> queue
     ci --> gate
     sc --> gate
-    gate -- "all pass" --> merge
+    gate -- "all pass" --> queue
+    queue -- "all pass" --> merge
     merge --> push
     push --> cimain
     cimain -- "workflow_run, CI succeeded on a push" --> deploy
@@ -90,3 +92,7 @@ The `dependency-review` check (`dependency-review.yml`, CHB-188, required since 
 The ruleset also requires the human's review on the paths in `.github/CODEOWNERS`: the files that steer the agents, the pipeline and the infrastructure.
 A change there changes the rules every later change runs under.
 The `review` check is not required yet: it runs in shadow mode until stage 1 of [ADR-ea8c](../decisions/ADR-ea8c-automated-pr-review.md) ends.
+
+Since 2026-12-02 every merge goes through a merge queue (CHB-222, `infra/github/ruleset.tf`).
+The queue builds each pull request on the latest `main`, so a pull request behind `main` needs no rebase. On `merge_group`, `backend`, `frontend` and `e2e` run again on that build.
+`supply-chain` and `triage` pass there only if the queued pull request's own check passed (`scripts/check_queued_pr.py`, CHB-224). `dependency-review` reports the pass it got on the pull request (CHB-219).

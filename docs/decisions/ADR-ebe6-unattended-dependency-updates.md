@@ -55,6 +55,9 @@
   The copy's other metadata (`dependencies`, `bin`) may change: its code comes from that registry file, and a package it adds fails the comparison of the rest.
   The check does not compare `integrity` (npm) or `hash` (uv): npm and uv check the downloaded registry file against them at install, so a wrong value fails CI.
   A human also decides on a version that leaves with another first number, a lockfile it cannot read (npm reads only lockfile v3), an npm alias, a pre-release, or a copy added with none removed.
+- Amended 2026-12-08 (CHB-247): the Consequences line "To refresh a Dependabot PR, comment `@dependabot rebase`" holds for the human only.
+  Dependabot refuses that comment from the agent App (CHB-237, #170). Since the merge queue (CHB-222), a Dependabot PR behind `main` needs no refresh:
+  the queue tests it on the latest `main`. A conflicting Dependabot PR rebases on its own.
 
 ## Context
 
