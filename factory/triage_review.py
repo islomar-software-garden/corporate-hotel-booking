@@ -18,6 +18,7 @@ the header`. A missing or other sha, a missing finding or a missing reason refus
 Then the script
 1. replaces the "Caveats" section of the PR body with the doubts,
 2. posts the comment "Triage of review <sha>" with a table of finding, decision and reason.
+Both texts have every bare CHB-<n> as a link to Jira (jira_links.py, CHB-257).
 Both go through factory/bin/as-agent, so the agent's account writes them. The `triage` check
 accepts the comment only from that account.
 While a finding is `apply` and the PR head is still the reviewed commit, the script posts nothing
@@ -55,6 +56,7 @@ sys.path.insert(0, str(HERE))  # python3 -I does not add the script's folder
 sys.path.insert(0, str(HERE / "review"))
 
 import as_agent  # noqa: E402
+import jira_links  # noqa: E402
 import agreement  # noqa: E402
 import docs_list  # noqa: E402
 import gate  # noqa: E402
@@ -440,10 +442,11 @@ def post_triage(gh: Gh, repo: str, pr: str, sha: str, found: Sequence[Finding], 
     body = gh(["pr", "view", pr, "--repo", repo, "--json", "body", "--jq", ".body"])
     with tempfile.TemporaryDirectory() as tmp:
         body_file = Path(tmp) / "pr-body.md"
-        body_file.write_text(replace_caveats(body, caveats_section(sha, found, decisions)))
+        # Linked here, whatever `gh` is passed in; as-agent links again and the rewrite is idempotent.
+        body_file.write_text(jira_links.linkify(replace_caveats(body, caveats_section(sha, found, decisions))))
         gh(["pr", "edit", pr, "--repo", repo, "--body-file", str(body_file)])
         comment_file = Path(tmp) / "triage-comment.md"
-        comment_file.write_text(render_comment(sha, found, decisions))
+        comment_file.write_text(jira_links.linkify(render_comment(sha, found, decisions)))
         gh(["pr", "comment", pr, "--repo", repo, "--body-file", str(comment_file)])
 
 
