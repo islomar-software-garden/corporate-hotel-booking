@@ -178,7 +178,10 @@ PR222_LOCK = "backend-typescript/package-lock.json"
 def package_lock(packages):
     """A package-lock.json (lockfile v3) with these `packages` keys and versions, shortened."""
     entries = {"": {"name": "backend-typescript", "version": "0.0.0"}}
-    entries |= {key: {"version": version, "license": "ISC"} for key, version in packages.items()}
+    for key, version in packages.items():
+        name = key.rpartition("node_modules/")[2]
+        tarball = f"https://registry.npmjs.org/{name}/-/{name.split('/')[-1]}-{version}.tgz"
+        entries[key] = {"version": version, "resolved": tarball, "license": "ISC"}
     return json.dumps({"name": "backend-typescript", "lockfileVersion": 3, "packages": entries})
 
 
@@ -692,29 +695,48 @@ class IndirectUpdateTest(unittest.TestCase):
         self.assertFalse(verdict.ok)
         self.assertIn("minimatch: major update to 11.0.10", verdict.message)
 
+    def edited(self, text, key, **fields):
+        """`text` with these fields set on one `packages` entry (None removes the field)."""
+        document = json.loads(text)
+        for field_name, value in fields.items():
+            if value is None:
+                document["packages"][key].pop(field_name)
+            else:
+                document["packages"][key][field_name] = value
+        return json.dumps(document)
+
     def test_updates_it_cannot_judge_need_the_human(self):
-        old = {"node_modules/minimatch": "11.0.9"}
+        old = self.lock({"node_modules/minimatch": "11.0.9"})
+        new = self.lock({"node_modules/minimatch": "11.0.10"})
+        copy = "node_modules/minimatch"
+        v2 = json.loads(new) | {"lockfileVersion": 2}
+        # Each case: the trailer's version, the head lockfile.
         cases = {
-            "a copy added, none removed": (old, old | {"node_modules/x/node_modules/minimatch": "11.0.10"}),
-            "the version goes down": ({"node_modules/minimatch": "11.0.11"}, {"node_modules/minimatch": "11.0.10"}),
-            "another version enters": (old, {"node_modules/minimatch": "11.0.11"}),
-            "a pre-release": (old, {"node_modules/minimatch": "11.0.10-rc.1"}),
-            "nothing changed": (old, old),
-            "an alias": (old, {"node_modules/minimatch": "11.0.10"}),
+            "a copy added, none removed": (
+                "11.0.10",
+                self.lock({copy: "11.0.9", "node_modules/x/node_modules/minimatch": "11.0.10"}),
+            ),
+            "another version enters": ("11.0.10", self.lock({copy: "11.0.11"})),
+            "a pre-release": ("11.0.10-rc.1", self.lock({copy: "11.0.10-rc.1"})),
+            "nothing changed": ("11.0.10", old),
+            # `npm install minimatch@npm:other`: the key says minimatch, the code is other.
+            "an alias": ("11.0.10", self.edited(new, copy, name="other")),
+            "a lockfile v2": ("11.0.10", json.dumps(v2)),
+            "a git source": ("11.0.10", self.edited(new, copy, resolved="git+ssh://git@x/m.git")),
+            "another registry": (
+                "11.0.10",
+                self.edited(new, copy, resolved="https://registry.example.com/m-11.0.10.tgz"),
+            ),
+            "no source": ("11.0.10", self.edited(new, copy, resolved=None)),
         }
-        for reason, (before, after) in cases.items():
+        for reason, (version, head) in cases.items():
             with self.subTest(reason):
-                version = "11.0.10-rc.1" if reason == "a pre-release" else "11.0.10"
-                head = self.lock(after)
-                if reason == "an alias":
-                    # `npm install minimatch@npm:other`: the key says minimatch, the code is other.
-                    document = json.loads(head)
-                    document["packages"]["node_modules/minimatch"]["name"] = "other"
-                    head = json.dumps(document)
-                lockfiles = {PR222_LOCK: (self.lock(before), head)}
+                lockfiles = {PR222_LOCK: (old, head)}
                 self.assertIsNone(
                     lockfile_update_type("minimatch", version, "npm_and_yarn", lockfiles)
                 )
+        downgrade = {PR222_LOCK: (self.lock({copy: "11.0.11"}), new)}
+        self.assertIsNone(lockfile_update_type("minimatch", "11.0.10", "npm_and_yarn", downgrade))
 
     def test_no_changed_lockfile_names_the_dependency_needs_the_human(self):
         verdict = self.decide_222(lockfiles={PR222_LOCK: (PR222_BASE, PR222_BASE)})
@@ -771,6 +793,10 @@ class IndirectUpdateTest(unittest.TestCase):
             "a package without a version": no_version,
             "a package without a name": base.replace('name = "pydantic"\n', ""),
             "a second copy of every package enters": two_copies,
+            "a git source": UV_LOCK.format(version="2.4.2").replace(
+                'name = "pydantic-core"\nversion = "2.4.2"\nsource = { registry = "https://pypi.org/simple" }',
+                'name = "pydantic-core"\nversion = "2.4.2"\nsource = { git = "https://example.com/x.git" }',
+            ),
         }.items():
             with self.subTest(reason):
                 self.assertIsNone(

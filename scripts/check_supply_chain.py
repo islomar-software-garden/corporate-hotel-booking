@@ -361,16 +361,23 @@ def range_update_type(name: str, version: str, manifests: Manifests) -> str | No
 # Update type of a transitive dependency (CHB-245). Dependabot writes no `update-type` for an
 # `indirect` entry, and only a lockfile changes, so it comes from the lockfile before and after.
 
+# Where a copy of the updated dependency must come from, before and after.
+NPM_REGISTRY = "https://registry.npmjs.org/"
+UV_REGISTRY = {"registry": "https://pypi.org/simple"}
+
+
 def _npm_lock(name: str, text: str) -> tuple[list[str], object]:
-    """The versions of `name` in a package-lock.json (v2 or v3), one per copy, and the rest.
+    """The versions of `name` in a package-lock.json (v3), one per copy, and the rest.
 
     A copy is a `packages` key that ends in `node_modules/<name>`, nested ones included. The
-    rest is the document without those copies. Raises SettingsError on another lockfile
-    version, an alias or a copy without a version.
+    rest is the document without those copies. Version 2 also records versions in a legacy
+    `dependencies` tree, so its rest always differs: only v3 is read. Raises SettingsError on
+    another lockfile version, an alias, a copy without a version, or a copy that does not
+    come from the npm registry.
     """
     document = json.loads(text)
-    if not isinstance(document, dict) or document.get("lockfileVersion") not in (2, 3):
-        raise SettingsError("not a package-lock.json of version 2 or 3")
+    if not isinstance(document, dict) or document.get("lockfileVersion") != 3:
+        raise SettingsError("not a package-lock.json of version 3")
     packages = document.get("packages")
     if not isinstance(packages, dict):
         raise SettingsError("no `packages` object")
@@ -385,12 +392,19 @@ def _npm_lock(name: str, text: str) -> tuple[list[str], object]:
         version = entry.get("version")
         if not isinstance(version, str):
             raise SettingsError(f"{key}: no version")
+        resolved = entry.get("resolved")
+        if not isinstance(resolved, str) or not resolved.startswith(NPM_REGISTRY):
+            raise SettingsError(f"{key}: not from {NPM_REGISTRY}")
         versions.append(version)
     return versions, {**document, "packages": others}
 
 
 def _uv_lock(name: str, text: str) -> tuple[list[str], object]:
-    """The versions of `name` in a uv.lock, one per `[[package]]` entry, and the rest."""
+    """The versions of `name` in a uv.lock, one per `[[package]]` entry, and the rest.
+
+    Raises SettingsError on an entry without a name, or a copy without a version or that
+    does not come from PyPI.
+    """
     document = tomllib.loads(text)
     packages = document.get("package", [])
     if not isinstance(packages, list):
@@ -405,6 +419,8 @@ def _uv_lock(name: str, text: str) -> tuple[list[str], object]:
         version = package.get("version")
         if not isinstance(version, str):
             raise SettingsError(f"{package['name']}: no version")
+        if package.get("source") != UV_REGISTRY:
+            raise SettingsError(f"{package['name']}: not from {UV_REGISTRY['registry']}")
         versions.append(version)
     return versions, {**document, "package": others}
 

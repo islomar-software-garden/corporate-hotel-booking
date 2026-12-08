@@ -49,7 +49,8 @@
   `lockfile_update_type` in `scripts/check_supply_chain.py` compares the dependency's versions in `package-lock.json` (npm) or `uv.lock` (uv) before and after.
   The PR must change exactly one lockfile, of its ecosystem, and in it only the copies of that dependency: any other package that moves, enters or leaves needs a human.
   The version Dependabot names must be the only one that enters, and every version that leaves must be older.
-  A version that leaves with another first number needs a human. So does a lockfile it cannot read, an npm alias, a pre-release, or a copy added with none removed.
+  Every copy of the dependency must come from `https://registry.npmjs.org/` (npm) or PyPI (uv), before and after.
+  A version that leaves with another first number needs a human. So does a lockfile it cannot read (npm reads only lockfile v3), an npm alias, a pre-release, or a copy added with none removed.
 
 ## Context
 
