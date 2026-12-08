@@ -1074,6 +1074,14 @@ class GitRepoTest(unittest.TestCase):
         found = self.gather_dependabot_pr(head, PR222_REF)
         self.assertEqual(found.lockfiles, {PR222_LOCK: (PR222_BASE, PR222_HEAD)})
 
+    def test_gather_reads_a_lockfile_that_is_not_utf8_as_missing(self):
+        # CHB-245 review: like CHB-161, a lockfile that is not UTF-8 must not crash the run.
+        (self.repo / "frontend").mkdir()
+        (self.repo / "frontend/package-lock.json").write_bytes(b'{"x": "\xff\xfe"}')
+        head = self.commit_head({})
+        found = self.gather_dependabot_pr(head)
+        self.assertEqual(found.lockfiles, {"frontend/package-lock.json": (None, None)})
+
     def test_gather_skips_the_content_of_binary_files(self):
         # CHB-161: a PNG in a PR made the check crash with a UnicodeDecodeError.
         (self.repo / "docs").mkdir()

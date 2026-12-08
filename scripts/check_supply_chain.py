@@ -631,6 +631,15 @@ def file_at(ref: str, path: str) -> str | None:
     return result.stdout if result.returncode == 0 else None
 
 
+def _text_at(ref: str, path: str) -> str | None:
+    """file_at, but None for a file that is not UTF-8: every PR reads its lockfiles (CHB-245),
+    and one that is not text must not crash the run (CHB-161). None makes a human decide."""
+    try:
+        return file_at(ref, path)
+    except UnicodeDecodeError:
+        return None
+
+
 def merge_base(base: str, head: str) -> str:
     result = _git("merge-base", base, head)
     if result.returncode != 0:
@@ -676,7 +685,7 @@ def gather(args: argparse.Namespace, token: str) -> Evidence:
             print(f"{path}: release-age settings: {reason}")
             release_age_files.append(path)
     lockfiles: Manifests = {
-        path: (file_at(fork_point, path), file_at(args.head, path))
+        path: (_text_at(fork_point, path), _text_at(args.head, path))
         for path in filter(is_lockfile, files)
     }
     pr_path =f"/repos/{args.repo}/pulls/{args.pr}"
