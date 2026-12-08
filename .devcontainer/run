@@ -54,6 +54,8 @@ HOST_ONLY = ("backend/.venv",)
 MIN_PREFIX = 8
 GITHUB_META_URL = "https://api.github.com/meta"
 META_MAX_AGE = 6 * 3600  # GitHub's ranges change rarely
+# After a failed fetch, an older cache is still used, up to this age: GitHub may reassign ranges it gave up.
+META_FALLBACK_MAX_AGE = 7 * 24 * 3600
 # Where init-firewall.sh reads the ranges inside the container.
 RANGES_TARGET = "/etc/chb/github-ranges.txt"
 
@@ -77,7 +79,10 @@ def ipv4_ranges(meta: bytes) -> list[str]:
         raise ValueError("GitHub's answer is not a JSON object")
     found = set()
     for key in ("web", "api", "git"):
-        for value in data.get(key) or []:
+        values = data.get(key) or []
+        if not isinstance(values, list):
+            continue
+        for value in values:
             try:
                 network = ipaddress.ip_network(str(value), strict=False)
             except ValueError:
@@ -132,11 +137,11 @@ def github_ranges(cache: Path, *, now: float | None = None, fetch: Fetch = _fetc
             cause = "its answer held no IPv4 range"
     else:
         cause = f"it answered HTTP {status}" if status else "the network failed"
-    if cache.exists():
+    if cache.exists() and now - cache.stat().st_mtime < META_FALLBACK_MAX_AGE:
         age = time.strftime("%Y-%m-%d %H:%M", time.localtime(cache.stat().st_mtime))
         print(f"run: GitHub's address ranges could not be fetched ({cause}); using the cache from {age}", file=sys.stderr)
         return cache
-    raise RangesError(f"run: GitHub's address ranges could not be fetched ({cause}), and there is no cache.{_reset_hint(headers)}")
+    raise RangesError(f"run: GitHub's address ranges could not be fetched ({cause}), and there is no cache younger than 7 days.{_reset_hint(headers)}")
 
 
 def image_tag(context: Path = HERE) -> str:

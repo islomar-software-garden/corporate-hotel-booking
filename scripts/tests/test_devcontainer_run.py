@@ -118,6 +118,11 @@ class GithubRangesTest(unittest.TestCase):
     def ranges(self, now):
         return run.github_ranges(self.cache, now=now, fetch=self.fetch)
 
+    def age(self, seconds):
+        """Make the cache this many seconds old."""
+        then = time.time() - seconds
+        os.utime(self.cache, (then, then))
+
     def test_keeps_only_ipv4_ranges_of_web_api_and_git(self):
         path = self.ranges(now=1000.0)
         self.assertEqual(path.read_text(encoding="utf-8"), "140.82.112.0/20\n192.30.252.0/22\n")
@@ -129,13 +134,13 @@ class GithubRangesTest(unittest.TestCase):
 
     def test_a_cache_older_than_its_period_is_fetched_again(self):
         self.ranges(now=None)
-        os.utime(self.cache, (1, 1))
+        self.age(7 * 3600)
         self.ranges(now=None)
         self.assertEqual(len(self.calls), 2)
 
     def test_a_spent_limit_with_a_cache_uses_the_cache_and_says_so(self):
         self.ranges(now=None)
-        os.utime(self.cache, (1, 1))
+        self.age(7 * 3600)
         self.answer = (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1796762368"}, b"")
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
@@ -159,7 +164,7 @@ class GithubRangesTest(unittest.TestCase):
             with self.subTest(status=answer[0]):
                 self.answer = (200, {}, META)
                 self.ranges(now=None)
-                os.utime(self.cache, (1, 1))
+                self.age(7 * 3600)
                 self.answer = answer
                 with contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(self.ranges(now=None), self.cache)
@@ -173,16 +178,28 @@ class GithubRangesTest(unittest.TestCase):
 
     def test_an_answer_that_is_not_a_json_object_falls_back_to_the_cache(self):
         self.ranges(now=None)
-        os.utime(self.cache, (1, 1))
+        self.age(7 * 3600)
         for body in (b"[]", b'"x"', b"null", b"not json"):
             with self.subTest(body=body):
                 self.answer = (200, {}, body)
                 with contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(self.ranges(now=None), self.cache)
 
+    def test_a_failed_fetch_refuses_a_cache_older_than_7_days(self):
+        self.ranges(now=None)
+        self.age(8 * 24 * 3600)
+        self.answer = (403, {}, b"")
+        with self.assertRaises(run.RangesError) as caught:
+            self.ranges(now=None)
+        self.assertIn("no cache younger than 7 days", str(caught.exception))
+
+    def test_a_key_that_is_not_a_list_is_skipped(self):
+        self.answer = (200, {}, b'{"web": 5, "api": "140.82.112.0/20", "git": ["192.30.252.0/22"]}')
+        self.assertEqual(self.ranges(now=1000.0).read_text(encoding="utf-8"), "192.30.252.0/22\n")
+
     def test_an_answer_without_ipv4_ranges_does_not_replace_the_cache(self):
         self.ranges(now=None)
-        os.utime(self.cache, (1, 1))
+        self.age(7 * 3600)
         self.answer = (200, {}, b'{"web":["2a0a:a440::/29"]}')
         with contextlib.redirect_stderr(io.StringIO()):
             self.ranges(now=None)
