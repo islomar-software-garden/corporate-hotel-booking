@@ -27,10 +27,10 @@ Scratch folders (CHB-138): when an input file (`-F`, `--file`, `--body-file`) si
 Code scratchpad without a `CHB-<n>` folder, the script warns on stderr and runs the command anyway.
 Parallel agents that share one scratch folder overwrite each other's files.
 
-Jira links (CHB-257): in `gh pr create|new|edit|comment`, the body (`--body`, `-b`, `--body-file`,
+Jira links (CHB-257): in `gh pr create|new|edit|comment|review` and `gh issue create|edit|comment`, the body (`--body`, `-b`, `--body-file`,
 `-F`) has every bare `CHB-<n>` turned into a link to Jira (jira_links.py). A body file is not changed:
 the rewritten text goes to a temporary file. `gh api` fields named `body` (`-f body=...`,
-`-F body=@file`) get the same rewrite. Titles stay as they are: GitHub does not render links there.
+`-F body=@file`; `-f` is literal) get the same rewrite. Titles stay as they are: GitHub does not render links there.
 
 Environment overrides:
 - AGENT_APP_CLIENT_ID: the App's client ID (public).
@@ -244,10 +244,12 @@ def scratch_warning(argv: list[str]) -> str | None:
     return None
 
 
-PR_BODY_COMMANDS = ("create", "new", "edit", "comment")
+# `gh pr <command>` and `gh issue <command>` whose body is linked.
+BODY_COMMANDS = {"pr": ("create", "new", "edit", "comment", "review"), "issue": ("create", "edit", "comment")}
 BODY_TEXT = ("--body", "-b")
 BODY_FILE = ("--body-file", "-F")
-API_FIELDS = ("-f", "--raw-field", "-F", "--field")
+RAW_FIELDS = ("-f", "--raw-field")  # literal: `@` is text
+TYPED_FIELDS = ("-F", "--field")  # `@file` reads a file
 
 
 def _linked_file(path: str, tmp: Path) -> str:
@@ -258,17 +260,18 @@ def _linked_file(path: str, tmp: Path) -> str:
         text = Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return path
-    copy = tmp / f"body-{len(list(tmp.iterdir()))}.md"
-    copy.write_text(jira_links.linkify(text), encoding="utf-8")
-    return str(copy)
+    handle, copy = tempfile.mkstemp(dir=tmp, suffix=".md")
+    with os.fdopen(handle, "w", encoding="utf-8") as out:
+        out.write(jira_links.linkify(text))
+    return copy
 
 
-def _linked_field(field: str, tmp: Path) -> str:
-    """`body=TEXT` or `body=@FILE` of `gh api`, with linked keys. Other fields stay as they are."""
+def _linked_field(field: str, tmp: Path, *, typed: bool) -> str:
+    """`body=TEXT` of `gh api`, or `body=@FILE` of a typed field, with linked keys. Other fields stay."""
     name, sep, value = field.partition("=")
     if not sep or name != "body":
         return field
-    if value.startswith("@"):
+    if typed and value.startswith("@"):
         return f"{name}=@{_linked_file(value[1:], tmp)}"
     return f"{name}={jira_links.linkify(value)}"
 
@@ -277,7 +280,7 @@ def linkify_argv(argv: list[str], tmp: Path) -> list[str]:
     """argv with every PR or comment body sent to GitHub carrying Jira links. Titles are not touched."""
     if not argv or os.path.basename(argv[0]) != "gh" or len(argv) < 2:
         return argv
-    pr_body = argv[1] == "pr" and len(argv) >= 3 and argv[2] in PR_BODY_COMMANDS
+    pr_body = len(argv) >= 3 and argv[2] in BODY_COMMANDS.get(argv[1], ())
     api = argv[1] == "api"
     if not (pr_body or api):
         return argv
@@ -294,8 +297,8 @@ def linkify_argv(argv: list[str], tmp: Path) -> list[str]:
             out[i + 1] = _linked_file(out[i + 1], tmp)
             i += 2
             continue
-        if api and i + 1 < len(out) and arg in API_FIELDS:
-            out[i + 1] = _linked_field(out[i + 1], tmp)
+        if api and i + 1 < len(out) and arg in RAW_FIELDS + TYPED_FIELDS:
+            out[i + 1] = _linked_field(out[i + 1], tmp, typed=arg in TYPED_FIELDS)
             i += 2
             continue
         name, sep, value = arg.partition("=")
@@ -304,7 +307,7 @@ def linkify_argv(argv: list[str], tmp: Path) -> list[str]:
         elif sep and pr_body and name == "--body-file":
             out[i] = f"{name}={_linked_file(value, tmp)}"
         elif sep and api and name in ("--raw-field", "--field"):
-            out[i] = f"{name}={_linked_field(value, tmp)}"
+            out[i] = f"{name}={_linked_field(value, tmp, typed=name == '--field')}"
         i += 1
     return out
 

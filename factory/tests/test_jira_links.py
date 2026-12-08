@@ -53,6 +53,9 @@ class LinkifyTest(unittest.TestCase):
     def test_a_tilde_line_inside_a_backtick_fence_does_not_close_it(self) -> None:
         self.assertEqual(linkify("```\n~~~\nCHB-7\n```"), "```\n~~~\nCHB-7\n```")
 
+    def test_a_longer_fence_closes_only_on_a_run_as_long(self) -> None:
+        self.assertEqual(linkify("````\n```\nCHB-7\n````\nCHB-7"), f"````\n```\nCHB-7\n````\n{LINK}")
+
     def test_running_twice_changes_nothing(self) -> None:
         once = linkify("See CHB-7, `CHB-8`.")
         self.assertEqual(linkify(once), once)
@@ -74,7 +77,7 @@ def _recording_runner() -> Any:
                 path = command[i + 1]
             elif arg.startswith("--body-file="):
                 path = arg.split("=", 1)[1]
-            elif "=@" in arg:
+            elif "=@" in arg and i > 0 and command[i - 1] in ("-F", "--field"):
                 path = arg.split("=@", 1)[1]
             if path and path != "-":
                 files[path] = Path(path).read_text(encoding="utf-8")
@@ -134,6 +137,23 @@ class AsAgentTest(unittest.TestCase):
         call = self._run(["gh", "api", "repos/o/r/issues/61/comments", "-F", f"body=@{self.body}"])
         self.assertEqual(self._sent_file(call), f"Jira: {LINK}.\n")
         self.assertEqual(self.body.read_text(encoding="utf-8"), "Jira: CHB-7.\n")
+
+    def test_a_raw_field_starting_with_at_is_text_not_a_file(self) -> None:
+        call = self._run(["gh", "api", "repos/o/r/issues/61/comments", "-f", "body=@user see CHB-7"])
+        self.assertEqual(call["command"][3:], ["-f", f"body=@user see {LINK}"])
+        call = self._run(["gh", "api", "x", "-f", f"body=@{self.body}"])
+        self.assertEqual(call["command"][3:], ["-f", f"body=@{self.body}"])
+
+    def test_pr_review_and_issue_bodies_are_linked(self) -> None:
+        for argv in (
+            ["gh", "pr", "review", "61", "--comment", "-b", "See CHB-7."],
+            ["gh", "issue", "comment", "61", "--body", "See CHB-7."],
+            ["gh", "issue", "create", "--title", "CHB-7", "--body", "See CHB-7."],
+        ):
+            with self.subTest(argv=argv):
+                call = self._run(argv)
+                self.assertEqual(call["command"][-1], f"See {LINK}.")
+                self.assertEqual(call["command"][:-1], argv[:-1])
 
     def test_other_commands_and_stdin_bodies_are_not_touched(self) -> None:
         for argv in (
