@@ -49,7 +49,7 @@ Run them from the repository root, in the sandbox container:
 
 ## Differences from the Python backend
 
-- A known path with the wrong method answers 404. Python answers 405.
-- No metrics, no Google authentication for the trace export, and no flush before the response ends.
-  Cloud Run needs the last two (`backend/src/chb/telemetry.py`), so they come before the first deploy.
-- No API documentation page and no static files yet.
+- Telemetry: traces only, and off on Cloud Run.
+  No Google authentication for the export to telemetry.googleapis.com, no metrics, and no flush before the response ends (`backend/src/chb/telemetry.py`).
+  Until the first one exists, `infra/gcp/cloud_run.tf` sets no `OTEL_EXPORTER_OTLP_ENDPOINT` for `chb-typescript`.
+- No API documentation page.

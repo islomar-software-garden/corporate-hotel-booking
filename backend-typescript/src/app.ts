@@ -8,6 +8,7 @@ import Fastify, { type FastifyError, type FastifyServerOptions } from "fastify";
 import { z } from "zod";
 
 import { HttpStatus, isErrorStatus, isServerError, reasonPhrase } from "./http-status.ts";
+import { answerUnservedMethods, recordRouteMethods } from "./method-not-allowed.ts";
 import { DEFAULT_LIMITS, limitWrites, type RequestLimits } from "./request-limits.ts";
 import { addSecurityHeaders } from "./security-headers.ts";
 import { serveStaticFiles } from "./static-files.ts";
@@ -37,6 +38,7 @@ export async function createApp({
   }).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
+  const routeMethods = recordRouteMethods(app);
 
   app.setNotFoundHandler((_request, reply) =>
     reply.code(HttpStatus.NOT_FOUND).send({ detail: reasonPhrase(HttpStatus.NOT_FOUND) }),
@@ -72,6 +74,7 @@ export async function createApp({
     }),
   );
   if (staticDir !== undefined) await serveStaticFiles(app, staticDir);
+  answerUnservedMethods(app, routeMethods);
 
   return app;
 }
