@@ -4,11 +4,14 @@
  * No dependency: the build is a handful of small files. A path is decoded once, must stay inside
  * the folder after resolving symbolic links, and must name a regular file. A folder serves its
  * index.html. Anything else falls through to the JSON 404. Paths under /api never reach here.
+ * Hashed files under /assets/ are cached for a year; the rest is revalidated with Last-Modified.
  */
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+
+import { HttpStatus } from "./http-status.ts";
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
@@ -21,9 +24,19 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".png": "image/png",
   ".ico": "image/x-icon",
   ".webp": "image/webp",
+  ".woff": "font/woff",
   ".woff2": "font/woff2",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".avif": "image/avif",
+  ".webmanifest": "application/manifest+json",
+  ".wasm": "application/wasm",
   ".txt": "text/plain; charset=utf-8",
 };
+// Vite puts a content hash in every file name under assets/: a cached copy never goes stale.
+const HASHED_PREFIX = "/assets/";
+const ONE_YEAR_SECONDS = 31_536_000;
 const API_PREFIX = "/api/";
 
 /** The real path of a regular file inside `root` for this URL path, or undefined. */
@@ -54,7 +67,21 @@ export async function serveStaticFiles(app: FastifyInstance, staticDir: string):
     const file = urlPath.startsWith(API_PREFIX) ? undefined : await fileFor(root, urlPath);
     if (file === undefined) return reply.callNotFound();
     const type = CONTENT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
-    return reply.type(type).send(await readFile(file));
+    // Whole seconds: HTTP dates have no milliseconds.
+    const modified = new Date(Math.floor((await stat(file)).mtimeMs / 1000) * 1000);
+    reply
+      .type(type)
+      .header("last-modified", modified.toUTCString())
+      .header(
+        "cache-control",
+        urlPath.startsWith(HASHED_PREFIX)
+          ? `public, max-age=${ONE_YEAR_SECONDS}, immutable`
+          : "no-cache",
+      );
+    const since = Date.parse(request.headers["if-modified-since"] ?? "");
+    if (!Number.isNaN(since) && modified.getTime() <= since)
+      return reply.code(HttpStatus.NOT_MODIFIED).send();
+    return reply.send(await readFile(file));
   };
   app.get("/", handler);
   app.get("/*", handler);

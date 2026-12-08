@@ -110,7 +110,10 @@ jobs:
         env:
           APP_VERSION: ${{ github.event.workflow_run.head_sha }}
         run: |
-          if ! gcloud run services describe chb-typescript --region "$REGION" --format='value(metadata.name)' > /dev/null 2>&1; then
+          # `list` exits 0 with no output when the service is missing, and fails on any other error,
+          # so a permission or API error turns the deploy red instead of skipping it.
+          existing=$(gcloud run services list --region "$REGION" --filter="metadata.name=chb-typescript" --format='value(metadata.name)')
+          if [ -z "$existing" ]; then
             echo "::notice::The Cloud Run service chb-typescript does not exist yet: the human's make infra-apply creates it (CHB-229). Skipped."
             exit 0
           fi

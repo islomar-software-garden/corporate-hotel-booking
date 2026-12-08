@@ -53,6 +53,53 @@ test("a file of the build is served with its content type", async () => {
   expect(svg.headers["content-type"]).toBe("image/svg+xml");
 });
 
+test("hashed assets are cached for a year, index.html is revalidated", async () => {
+  const app = await createApp({ staticDir: root });
+
+  const asset = await app.inject({ method: "GET", url: "/assets/app-1a2b.js" });
+  const index = await app.inject({ method: "GET", url: "/" });
+
+  expect(asset.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+  expect(index.headers["cache-control"]).toBe("no-cache");
+  expect(index.headers["last-modified"]).toMatch(/GMT$/);
+});
+
+test("an unchanged file answers 304 to If-Modified-Since", async () => {
+  const app = await createApp({ staticDir: root });
+  const first = await app.inject({ method: "GET", url: "/" });
+
+  const again = await app.inject({
+    method: "GET",
+    url: "/",
+    headers: { "if-modified-since": String(first.headers["last-modified"]) },
+  });
+  const older = await app.inject({
+    method: "GET",
+    url: "/",
+    headers: { "if-modified-since": "Thu, 01 Jan 1970 00:00:00 GMT" },
+  });
+
+  expect(again.statusCode).toBe(HttpStatus.NOT_MODIFIED);
+  expect(again.body).toBe("");
+  expect(older.statusCode).toBe(HttpStatus.OK);
+});
+
+test("common build outputs get their content type, not octet-stream", async () => {
+  for (const [name, type] of [
+    ["font.woff", "font/woff"],
+    ["photo.jpg", "image/jpeg"],
+    ["site.webmanifest", "application/manifest+json"],
+    ["module.wasm", "application/wasm"],
+  ] as const) {
+    writeFileSync(join(root, name), "x");
+    const app = await createApp({ staticDir: root });
+
+    const response = await app.inject({ method: "GET", url: `/${name}` });
+
+    expect(response.headers["content-type"]).toBe(type);
+  }
+});
+
 test("a static file carries the security headers", async () => {
   const app = await createApp({ staticDir: root });
 

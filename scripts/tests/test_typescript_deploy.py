@@ -40,10 +40,17 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertIn('--target typescript -t "$IMAGE_TYPESCRIPT"', self.deploy)
         self.assertRegex(DEPLOY.read_text(), r"IMAGE_TYPESCRIPT: .*/chb/app-typescript:\$\{\{ github\.event\.workflow_run\.head_sha \}\}")
 
-    def test_deploys_the_typescript_service_only_when_it_exists(self):
-        self.assertIn("gcloud run services describe chb-typescript", self.deploy)
-        self.assertIn('gcloud run deploy chb-typescript --image "$IMAGE_TYPESCRIPT"', self.deploy)
-        self.assertIn("::notice::", self.deploy)
+    def test_skips_only_when_the_service_is_missing_and_before_any_build(self):
+        step = self.deploy[self.deploy.index("Build, push and deploy the TypeScript backend") :]
+        # `list` fails on errors and prints nothing for a missing service; `describe` would fail for both.
+        self.assertRegex(step, r'gcloud run services list .*--filter="metadata\.name=chb-typescript"')
+        self.assertNotRegex(step.split("docker build", 1)[0], r"services describe")
+        skip = re.search(r'if \[ -z "\$existing" \]; then\n(.*?)\n\s*fi', step, re.DOTALL)
+        assert skip is not None
+        self.assertIn("::notice::", skip.group(1))
+        self.assertRegex(skip.group(1), r"exit 0\s*$")
+        self.assertLess(step.index("exit 0"), step.index("docker build"))
+        self.assertIn('gcloud run deploy chb-typescript --image "$IMAGE_TYPESCRIPT"', step)
 
     def test_checks_the_typescript_version_after_its_deploy(self):
         self.assertIn('"$TYPESCRIPT_URL/api/health"', self.deploy)
@@ -79,13 +86,13 @@ class CloudRunTest(unittest.TestCase):
     def test_the_typescript_service_runs_one_instance(self):
         block = resource_block(CLOUD_RUN.read_text(), "google_cloud_run_v2_service.chb_typescript")
         template = block[block.index("template {") :]
-        self.assertRegex(template, r"min_instance_count = 0\s+max_instance_count = 1")
+        self.assertRegex(template, r"min_instance_count\s*=\s*0\s+max_instance_count\s*=\s*1\b")
 
     def test_the_typescript_service_uses_the_runtime_identity_and_keeps_its_image_from_deploy(self):
         block = resource_block(CLOUD_RUN.read_text(), "google_cloud_run_v2_service.chb_typescript")
-        self.assertIn("service_account                  = google_service_account.runtime.email", block)
+        self.assertRegex(block, r"service_account\s*=\s*google_service_account\.runtime\.email")
         self.assertIn("template[0].containers[0].image", block)
-        self.assertIn("prevent_destroy = true", block)
+        self.assertRegex(block, r"prevent_destroy\s*=\s*true")
 
 
 if __name__ == "__main__":
