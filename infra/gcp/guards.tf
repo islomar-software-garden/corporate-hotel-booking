@@ -19,6 +19,26 @@ locals {
   trusted_repository_id        = "1447565814"
   deployer_attribute_condition = "assertion.repository_id=='${local.trusted_repository_id}' && assertion.ref=='refs/heads/main'"
   planner_attribute_condition  = "assertion.repository_id=='${local.trusted_repository_id}' && assertion.event_name=='pull_request' && assertion.environment=='terraform-plan'"
+
+  # The applier (CHB-251) holds exactly these roles: what the infra/gcp resources need, and no
+  # roles/owner or roles/editor. A change of this list needs an ADR amendment and the human.
+  # Each scope is pinned apart: storage admin on the project would reach every bucket.
+  applier_project_role_list = toset([
+    "roles/artifactregistry.admin",
+    "roles/iam.serviceAccountAdmin",
+    "roles/iam.serviceAccountUser",
+    "roles/iam.workloadIdentityPoolAdmin",
+    "roles/monitoring.admin",
+    "roles/resourcemanager.projectIamAdmin",
+    "roles/run.admin",
+    "roles/serviceusage.serviceUsageAdmin",
+    # Read-only. The plan refreshes every resource, the budget included; the planner reads it with this role.
+    "roles/viewer",
+  ])
+  applier_state_role_list = toset(["roles/storage.admin"])
+  applier_project_roles = toset([for b in google_project_iam_member.applier : b.role])
+  applier_state_roles   = toset([for b in google_storage_bucket_iam_member.applier_state : b.role])
+  applier_attribute_condition = "assertion.repository_id=='${local.trusted_repository_id}' && assertion.ref=='refs/heads/main' && assertion.environment=='infra-apply'"
 }
 
 resource "terraform_data" "guards" {
@@ -38,6 +58,21 @@ resource "terraform_data" "guards" {
     precondition {
       condition     = google_iam_workload_identity_pool_provider.github_pr.workload_identity_pool_id != google_iam_workload_identity_pool_provider.github.workload_identity_pool_id
       error_message = "The planner's provider must live in its own pool. The deployer binding trusts the whole `github` pool (CHB-81)."
+    }
+    precondition {
+      condition     = local.applier_project_roles == local.applier_project_role_list && local.applier_state_roles == local.applier_state_role_list
+      error_message = "The applier's roles must be exactly, on the project: ${join(", ", sort(local.applier_project_role_list))}; on the state bucket: ${join(", ", sort(local.applier_state_role_list))} (CHB-251)."
+    }
+    precondition {
+      condition     = google_iam_workload_identity_pool_provider.github_apply.attribute_condition == local.applier_attribute_condition
+      error_message = "The applier's Workload Identity condition changed. It must be exactly: ${local.applier_attribute_condition} (CHB-251)."
+    }
+    precondition {
+      condition = !contains([
+        google_iam_workload_identity_pool_provider.github.workload_identity_pool_id,
+        google_iam_workload_identity_pool_provider.github_pr.workload_identity_pool_id,
+      ], google_iam_workload_identity_pool_provider.github_apply.workload_identity_pool_id)
+      error_message = "The applier's provider must live in its own pool: the deployer and planner bindings trust their whole pools (CHB-251)."
     }
   }
 }

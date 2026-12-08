@@ -29,6 +29,7 @@
   Second, CHB-175 adds `assertion.environment=='terraform-plan'` to the planner's condition (`infra/gcp/planner.tf`), pinned by `infra/gcp/guards.tf` and its guard tests.
   The split exists because CHB-175 belongs to a product epic, and a product ticket does not edit `.github/` (CHB-30).
   The planner's bindings name the repository ID, not the token's subject, so the subject that the environment changes does not matter.
+- Amended 2026-12-08 (CHB-251): a second CI identity, `github-applier`, can write. It has its own pool and trusts only `main` in the environment `infra-apply`. The planner stays read-only. See [ADR-48ca](ADR-48ca-ci-applies-infra-gcp-behind-approval.md).
 
 ## Context
 
