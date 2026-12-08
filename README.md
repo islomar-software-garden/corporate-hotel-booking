@@ -202,7 +202,7 @@ Package installs, linters and tests run code from npm and PyPI.
 
 ```sh
 .devcontainer/run make check
-.devcontainer/run bash -c 'cd backend && uv run --locked pytest tests/test_health.py'
+.devcontainer/run make test-backend FILE=tests/test_health.py
 ```
 
 A Claude Code hook (`factory/hooks/route_to_sandbox.py`) denies these commands on the host and names this form.
