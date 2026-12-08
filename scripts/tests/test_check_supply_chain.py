@@ -21,6 +21,7 @@ from check_supply_chain import (
     github_get,
     is_dependabot_commit,
     is_supply_chain_file,
+    lockfile_update_type,
     main,
     owner_approved_head,
     parse_updated_dependencies,
@@ -152,6 +153,60 @@ build-backend = "uv_build"
 exclude-newer = "7 days"
 """
 PR195_HEAD = PR195_BASE.replace("uv_build>=0.13.9,<0.14.0", "uv_build>=0.13.10,<0.14.0")
+
+# Commit message as Dependabot wrote it on PR #222 (2026-12-07): a transitive dependency, so
+# the trailer has no update type and only the lockfile changes (CHB-245).
+PR222_INDIRECT = """Bump minimatch from 11.0.9 to 11.0.10 in /backend-typescript
+
+Bumps [minimatch](https://github.com/isaacs/minimatch) from 11.0.9 to 11.0.10.
+- [Release notes](https://github.com/isaacs/minimatch/releases)
+- [Changelog](https://github.com/isaacs/minimatch/blob/main/changelog.md)
+- [Commits](https://github.com/isaacs/minimatch/compare/v11.0.9...v11.0.10)
+
+---
+updated-dependencies:
+- dependency-name: minimatch
+  dependency-version: 11.0.10
+  dependency-type: indirect
+...
+
+Signed-off-by: dependabot[bot] <support@github.com>"""
+PR222_REF = "dependabot/npm_and_yarn/backend-typescript/minimatch-11.0.10"
+PR222_LOCK = "backend-typescript/package-lock.json"
+
+
+def package_lock(packages):
+    """A package-lock.json (lockfile v3) with these `packages` keys and versions, shortened."""
+    entries = {"": {"name": "backend-typescript", "version": "0.0.0"}}
+    for key, version in packages.items():
+        name = key.rpartition("node_modules/")[2]
+        tarball = f"https://registry.npmjs.org/{name}/-/{name.split('/')[-1]}-{version}.tgz"
+        entries[key] = {"version": version, "resolved": tarball, "license": "ISC"}
+    return json.dumps({"name": "backend-typescript", "lockfileVersion": 3, "packages": entries})
+
+
+# A uv.lock as uv 0.13 writes it, shortened: the package name uses dashes, the trailer may not.
+UV_LOCK = """version = 1
+revision = 5
+requires-python = ">=3.15"
+
+[[package]]
+name = "pydantic"
+version = "2.13.0"
+source = {{ registry = "https://pypi.org/simple" }}
+
+[[package]]
+name = "pydantic-core"
+version = "{version}"
+source = {{ registry = "https://pypi.org/simple" }}
+sdist = {{ url = "https://files.pythonhosted.org/packages/ab/pydantic_core-{version}.tar.gz" }}
+wheels = [
+    {{ url = "https://files.pythonhosted.org/packages/cd/pydantic_core-{version}-py3-none-any.whl" }},
+]
+"""
+
+PR222_BASE = package_lock({"node_modules/glob": "13.0.0", "node_modules/minimatch": "11.0.9"})
+PR222_HEAD = package_lock({"node_modules/glob": "13.0.0", "node_modules/minimatch": "11.0.10"})
 
 
 def dependabot_commit(sha=HEAD, message=SAFE_MINOR):
@@ -606,6 +661,218 @@ class RangeUpdateTest(unittest.TestCase):
             self.assertIsNone(range_update_type("uv-build", "0.13.10", manifests))
 
 
+class IndirectUpdateTest(unittest.TestCase):
+    """CHB-245: Dependabot writes no update type for a transitive dependency."""
+
+    def decide_222(self, message=PR222_INDIRECT, lockfiles=None, ref=PR222_REF):
+        lockfiles = {PR222_LOCK: (PR222_BASE, PR222_HEAD)} if lockfiles is None else lockfiles
+        return decide(
+            evidence(
+                changed_files=list(lockfiles) or [PR222_LOCK],
+                pr_head_ref=ref,
+                commits=[dependabot_commit(message=message)],
+                lockfiles=lockfiles,
+            )
+        )
+
+    def test_pr_222_passes_unattended(self):
+        verdict = self.decide_222()
+        self.assertTrue(verdict.ok, verdict.message)
+
+    def lock(self, versions):
+        """A package-lock.json with minimatch at these `packages` keys and versions."""
+        return package_lock({"node_modules/glob": "13.0.0"} | versions)
+
+    def npm_type(self, before, after, version="11.0.10", path=PR222_LOCK):
+        lockfiles = {path: (self.lock(before), self.lock(after))}
+        return lockfile_update_type("minimatch", version, "npm_and_yarn", lockfiles)
+
+    def test_an_indirect_major_needs_the_human(self):
+        verdict = self.decide_222(
+            lockfiles={
+                PR222_LOCK: (
+                    self.lock({"node_modules/minimatch": "9.0.5"}),
+                    self.lock({"node_modules/minimatch": "11.0.10"}),
+                )
+            }
+        )
+        self.assertFalse(verdict.ok)
+        self.assertIn("minimatch: major update to 11.0.10", verdict.message)
+
+    def edited(self, text, key, **fields):
+        """`text` with these fields set on one `packages` entry (None removes the field)."""
+        document = json.loads(text)
+        for field_name, value in fields.items():
+            if value is None:
+                document["packages"][key].pop(field_name)
+            else:
+                document["packages"][key][field_name] = value
+        return json.dumps(document)
+
+    def test_updates_it_cannot_judge_need_the_human(self):
+        old = self.lock({"node_modules/minimatch": "11.0.9"})
+        new = self.lock({"node_modules/minimatch": "11.0.10"})
+        copy = "node_modules/minimatch"
+        v2 = json.loads(new) | {"lockfileVersion": 2}
+        # Each case: the trailer's version, the head lockfile.
+        cases = {
+            "a copy added, none removed": (
+                "11.0.10",
+                self.lock({copy: "11.0.9", "node_modules/x/node_modules/minimatch": "11.0.10"}),
+            ),
+            "another version enters": ("11.0.10", self.lock({copy: "11.0.11"})),
+            "a pre-release": ("11.0.10-rc.1", self.lock({copy: "11.0.10-rc.1"})),
+            "nothing changed": ("11.0.10", old),
+            # `npm install minimatch@npm:other`: the key says minimatch, the code is other.
+            "an alias": ("11.0.10", self.edited(new, copy, name="other")),
+            "a lockfile v2": ("11.0.10", json.dumps(v2)),
+            "a git source": ("11.0.10", self.edited(new, copy, resolved="git+ssh://git@x/m.git")),
+            "another registry": (
+                "11.0.10",
+                self.edited(new, copy, resolved="https://registry.example.com/m-11.0.10.tgz"),
+            ),
+            "no source": ("11.0.10", self.edited(new, copy, resolved=None)),
+            "another package's tarball": (
+                "11.0.10",
+                self.edited(new, copy, resolved="https://registry.npmjs.org/evil/-/evil-1.0.0.tgz"),
+            ),
+            "another version's tarball": (
+                "11.0.10",
+                self.edited(
+                    new, copy, resolved="https://registry.npmjs.org/minimatch/-/minimatch-11.0.9.tgz"
+                ),
+            ),
+            "an install script": ("11.0.10", self.edited(new, copy, hasInstallScript=True)),
+        }
+        for reason, (version, head) in cases.items():
+            with self.subTest(reason):
+                lockfiles = {PR222_LOCK: (old, head)}
+                self.assertIsNone(
+                    lockfile_update_type("minimatch", version, "npm_and_yarn", lockfiles)
+                )
+        downgrade = {PR222_LOCK: (self.lock({copy: "11.0.11"}), new)}
+        self.assertIsNone(lockfile_update_type("minimatch", "11.0.10", "npm_and_yarn", downgrade))
+
+    def test_no_changed_lockfile_names_the_dependency_needs_the_human(self):
+        verdict = self.decide_222(lockfiles={PR222_LOCK: (PR222_BASE, PR222_BASE)})
+        self.assertFalse(verdict.ok)
+        self.assertIn("minimatch: unknown update type none", verdict.message)
+        self.assertFalse(self.decide_222(lockfiles={}).ok)
+
+    def test_unreadable_or_missing_lockfiles_need_the_human(self):
+        for reason, texts in {
+            "not JSON": (PR222_BASE, "{"),
+            "lockfile v1": (PR222_BASE, json.dumps({"lockfileVersion": 1, "dependencies": {}})),
+            "added in this PR": (None, PR222_HEAD),
+            "deleted in this PR": (PR222_BASE, None),
+        }.items():
+            with self.subTest(reason):
+                self.assertFalse(self.decide_222(lockfiles={PR222_LOCK: texts}).ok)
+
+    def test_nested_copies_count_one_by_one(self):
+        nested = "node_modules/glob/node_modules/minimatch"
+        both_old = {"node_modules/minimatch": "11.0.9", nested: "11.0.9"}
+        self.assertEqual(self.npm_type(both_old, {**both_old, nested: "11.0.10"}), "minor")
+        self.assertEqual(
+            self.npm_type({nested: "9.0.5"}, {nested: "11.0.10"}), "major"
+        )
+
+    def test_a_scoped_package_with_the_same_last_name_is_another_package(self):
+        # `@x/minimatch` is not `minimatch`: it leaving the lockfile is a change of the rest.
+        self.assertIsNone(self.npm_type({"node_modules/@x/minimatch": "1.0.0"}, {}))
+
+    def test_a_copy_whose_own_dependencies_change_passes(self):
+        # A new dependency of the copy that enters the lockfile fails the rest comparison
+        # (test_any_other_change_in_the_lockfile_needs_the_human); a changed range alone passes.
+        old = self.lock({"node_modules/minimatch": "11.0.9"})
+        new = self.edited(
+            self.lock({"node_modules/minimatch": "11.0.10"}),
+            "node_modules/minimatch",
+            dependencies={"brace-expansion": "^5.0.1"},
+        )
+        lockfiles = {PR222_LOCK: (old, new)}
+        self.assertEqual(
+            lockfile_update_type("minimatch", "11.0.10", "npm_and_yarn", lockfiles), "minor"
+        )
+
+    def test_a_lockfile_of_another_ecosystem_never_answers(self):
+        verdict = self.decide_222(ref="dependabot/uv/backend-typescript/minimatch-11.0.10")
+        self.assertFalse(verdict.ok)
+
+    def test_any_other_change_in_the_lockfile_needs_the_human(self):
+        old = {"node_modules/minimatch": "11.0.9"}
+        new = {"node_modules/minimatch": "11.0.10"}
+        cases = {
+            "another package moves": {"node_modules/glob": "13.0.1"},
+            "a package enters": {"node_modules/evil": "1.0.0"},
+        }
+        for reason, extra in cases.items():
+            with self.subTest(reason):
+                self.assertIsNone(self.npm_type(old, new | extra))
+        document = json.loads(self.lock(new))
+        document["packages"]["node_modules/glob"]["resolved"] = "https://example.com/glob.tgz"
+        lockfiles = {PR222_LOCK: (self.lock(old), json.dumps(document))}
+        self.assertIsNone(lockfile_update_type("minimatch", "11.0.10", "npm_and_yarn", lockfiles))
+
+    def test_unreadable_uv_locks_give_no_type(self):
+        base = UV_LOCK.format(version="2.4.1")
+        no_version = UV_LOCK.format(version="2.4.2").replace('version = "2.4.2"\n', "")
+        two_copies = UV_LOCK.format(version="2.4.2") + UV_LOCK.format(version="2.4.2").split(
+            "\n\n", 1
+        )[1]
+        for reason, head in {
+            "not TOML": "[[package",
+            "a package without a version": no_version,
+            "a package without a name": base.replace('name = "pydantic"\n', ""),
+            "a second copy of every package enters": two_copies,
+            "another package moves": UV_LOCK.format(version="2.4.2").replace(
+                'version = "2.13.0"', 'version = "2.13.1"'
+            ),
+            "a wheel from another host": UV_LOCK.format(version="2.4.2").replace(
+                "https://files.pythonhosted.org/packages/cd/", "https://example.com/"
+            ),
+            "an sdist from another host": UV_LOCK.format(version="2.4.2").replace(
+                "https://files.pythonhosted.org/packages/ab/", "https://example.com/"
+            ),
+            "a git source": UV_LOCK.format(version="2.4.2").replace(
+                'name = "pydantic-core"\nversion = "2.4.2"\nsource = { registry = "https://pypi.org/simple" }',
+                'name = "pydantic-core"\nversion = "2.4.2"\nsource = { git = "https://example.com/x.git" }',
+            ),
+        }.items():
+            with self.subTest(reason):
+                self.assertIsNone(
+                    lockfile_update_type("pydantic-core", "2.4.2", "uv", {"uv.lock": (base, head)})
+                )
+
+    def test_two_lockfiles_that_change_it_give_no_type(self):
+        pair = (PR222_BASE, PR222_HEAD)
+        lockfiles = {PR222_LOCK: pair, "frontend/package-lock.json": pair}
+        self.assertIsNone(
+            lockfile_update_type("minimatch", "11.0.10", "npm_and_yarn", lockfiles)
+        )
+
+    def test_a_direct_entry_without_a_type_still_needs_the_human(self):
+        # Only `indirect` entries read the lockfile; a direct one keeps the CHB-238 range rule.
+        message = PR222_INDIRECT.replace("dependency-type: indirect", "dependency-type: direct:production")
+        self.assertFalse(self.decide_222(message=message).ok)
+
+    def test_a_uv_lock_patch_passes(self):
+        base = UV_LOCK.format(version="2.4.1")
+        head = UV_LOCK.format(version="2.4.2")
+        message = PR222_INDIRECT.replace("minimatch", "Pydantic_Core").replace("11.0.10", "2.4.2")
+        verdict = self.decide_222(
+            message=message,
+            lockfiles={"backend/uv.lock": (base, head)},
+            ref="dependabot/uv/backend/pydantic-core-2.4.2",
+        )
+        self.assertTrue(verdict.ok, verdict.message)
+        major = UV_LOCK.format(version="3.0.0")
+        self.assertEqual(
+            lockfile_update_type("pydantic-core", "3.0.0", "uv", {"uv.lock": (base, major)}),
+            "major",
+        )
+
+
 class TerraformTest(unittest.TestCase):
     """CHB-207: Terraform provider pins pass through the supply-chain check, not CODEOWNERS."""
 
@@ -801,6 +1068,25 @@ class GitRepoTest(unittest.TestCase):
         head = self.commit_head({"backend/pyproject.toml": PR195_HEAD})
         found = self.gather_dependabot_pr(head, PR195_REF)
         self.assertEqual(found.manifests, {"backend/pyproject.toml": (PR195_BASE, PR195_HEAD)})
+
+    def test_gather_reads_the_lockfile_before_and_after(self):
+        # CHB-245: the update type of a transitive dependency comes from both texts.
+        (self.repo / "backend-typescript").mkdir()
+        (self.repo / PR222_LOCK).write_text(PR222_BASE)
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "lock")
+        self.base = rev(self.repo, "HEAD")
+        head = self.commit_head({PR222_LOCK: PR222_HEAD, "README.md": "y\n"})
+        found = self.gather_dependabot_pr(head, PR222_REF)
+        self.assertEqual(found.lockfiles, {PR222_LOCK: (PR222_BASE, PR222_HEAD)})
+
+    def test_gather_reads_a_lockfile_that_is_not_utf8_as_missing(self):
+        # CHB-245 review: like CHB-161, a lockfile that is not UTF-8 must not crash the run.
+        (self.repo / "frontend").mkdir()
+        (self.repo / "frontend/package-lock.json").write_bytes(b'{"x": "\xff\xfe"}')
+        head = self.commit_head({})
+        found = self.gather_dependabot_pr(head)
+        self.assertEqual(found.lockfiles, {"frontend/package-lock.json": (None, None)})
 
     def test_gather_skips_the_content_of_binary_files(self):
         # CHB-161: a PNG in a PR made the check crash with a UnicodeDecodeError.

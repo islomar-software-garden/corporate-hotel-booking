@@ -44,6 +44,17 @@
   `range_update_type` in `scripts/check_supply_chain.py` compares the range before and after. It reads only `>=X` and `>=X,<Y`.
   A ceiling may move up within the same major, 0.x included (for example `<0.14.0` to `<0.15.0`), by any number of minors: CHB-206 treats those minors as safe.
   A floor or a ceiling that moves to a new major needs a human. So does a range it cannot read, or a floor that differs from the version Dependabot names.
+- Amended 2026-12-08 (CHB-245): a minor or patch update of a transitive (`indirect`) dependency is safe.
+  Dependabot writes no update type for it, and only the lockfile changes, so `supply-chain` asked for the human on #222 while auto-merge was already on.
+  `lockfile_update_type` in `scripts/check_supply_chain.py` compares the dependency's versions in `package-lock.json` (npm) or `uv.lock` (uv) before and after.
+  The PR must change exactly one lockfile, of its ecosystem, and in it only the copies of that dependency: any other package that moves, enters or leaves needs a human.
+  The version Dependabot names must be the only one that enters, and every version that leaves must be older.
+  Every copy of the dependency must come from the public registry, before and after.
+  For npm, `resolved` is exactly its tarball on `https://registry.npmjs.org/`, and the copy has no install script.
+  For uv, the source is PyPI, and every sdist and wheel URL is on `https://files.pythonhosted.org/`.
+  The copy's other metadata (`dependencies`, `bin`) may change: its code comes from that registry file, and a package it adds fails the comparison of the rest.
+  The check does not compare `integrity` (npm) or `hash` (uv): npm and uv check the downloaded registry file against them at install, so a wrong value fails CI.
+  A human also decides on a version that leaves with another first number, a lockfile it cannot read (npm reads only lockfile v3), an npm alias, a pre-release, or a copy added with none removed.
 
 ## Context
 
