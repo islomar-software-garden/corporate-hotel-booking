@@ -73,11 +73,6 @@ import {
 }
 
 import {
-  to = google_service_account_iam_member.github_main_impersonates_deployer
-  id = "projects/${local.p}/serviceAccounts/${local.deployer} roles/iam.workloadIdentityUser principalSet://iam.googleapis.com/projects/${var.project_number}/locations/global/workloadIdentityPools/github/attribute.repository/${var.github_repository}"
-}
-
-import {
   to = google_billing_budget.monthly
   id = "billingAccounts/${var.billing_account}/budgets/dfd5ce0c-919e-4c5e-aaf8-cd57546de460"
 }

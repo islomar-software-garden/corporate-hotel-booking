@@ -3,7 +3,7 @@
 # a read-only allowlist.
 
 # A separate pool, not a second provider in the `github` pool. The deployer binding
-# (identities.tf) trusts `attribute.repository` of the whole `github` pool. A provider with the
+# (identities.tf) trusts `attribute.repository_id` of the whole `github` pool. A provider with the
 # same mapping in that pool would let pull_request runs impersonate the deployer.
 resource "google_iam_workload_identity_pool" "github_pr" {
   workload_identity_pool_id = var.planner_pool_id
@@ -44,14 +44,7 @@ resource "google_service_account" "planner" {
   }
 }
 
-resource "google_service_account_iam_member" "github_pr_impersonates_planner" {
-  service_account_id = google_service_account.planner.name
-  role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github_pr.name}/attribute.repository/${var.github_repository}"
-}
-
-# The same trust by repository ID, which a transfer to the organization is expected to keep (checked by CHB-221).
-# The name binding above stays until CHB-204 removes it: changing its `member` would replace it.
+# Trust by repository ID, which a transfer keeps (CHB-220, CHB-221). The name-based binding is gone (CHB-223).
 resource "google_service_account_iam_member" "github_pr_impersonates_planner_by_id" {
   service_account_id = google_service_account.planner.name
   role               = "roles/iam.workloadIdentityUser"
