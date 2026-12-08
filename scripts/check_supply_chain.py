@@ -495,11 +495,13 @@ def update_risks(
     Same rules as the `decide` step of .github/workflows/dependabot-auto-merge.yml: safe are
     major, minor and patch updates, 0.x and Playwright included (human decisions 2026-11-19,
     CHB-206, and 2026-12-08, CHB-262: the checks decide), and GitHub Actions bumps without an
-    update type. An unknown type needs a human: range_update_type and lockfile_update_type also
-    answer None for another package that moves, an install script or a file outside the registry. That step reads the update type from
-    `dependabot/fetch-metadata`, which also has one for a version range and a transitive
-    dependency. This function works it out from the manifests (range_update_type) or, for
-    a transitive dependency, from the lockfiles (lockfile_update_type).
+    update type. That step reads the update type from `dependabot/fetch-metadata`, which also
+    has one for a version range and a transitive dependency. This function works it out from
+    the manifests (range_update_type) or, for a transitive dependency, from the lockfiles
+    (lockfile_update_type).
+
+    An unknown type needs a human: those two readers also answer None for another package that
+    moves, an install script or a file from outside the registry.
     """
     if not dependencies:
         return ["no dependency metadata"]
@@ -514,11 +516,8 @@ def update_risks(
             else:
                 found = range_update_type(name, version, manifests or {})
             update_type = f"version-update:semver-{found}" if found else ""
-        if update_type in SAFE_UPDATE_TYPES or (
-            not update_type and ecosystem == "github_actions"
-        ):
-            continue
-        else:
+        actions_bump = not update_type and ecosystem == "github_actions"
+        if update_type not in SAFE_UPDATE_TYPES and not actions_bump:
             reasons.append(f"{name}: unknown update type {update_type or 'none'}")
     return reasons
 
