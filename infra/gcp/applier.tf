@@ -18,11 +18,12 @@ resource "google_iam_workload_identity_pool" "github_apply" {
   }
 }
 
-# Only runs on main of this repository, in the environment `infra-apply`.
+# Only runs on main of this repository, in the environment `infra-apply`, of the workflow infra-apply.yml
+# (`workflow_ref`, CHB-252): another workflow on main that names the environment gets no token.
 resource "google_iam_workload_identity_pool_provider" "github_apply" {
   workload_identity_pool_id          = google_iam_workload_identity_pool.github_apply.workload_identity_pool_id
   workload_identity_pool_provider_id = "github-apply"
-  attribute_condition                = "assertion.repository_id=='${var.github_repository_id}' && assertion.ref=='${var.applier_ref}' && assertion.environment=='${var.applier_environment}'"
+  attribute_condition                = "assertion.repository_id=='${var.github_repository_id}' && assertion.ref=='${var.applier_ref}' && assertion.environment=='${var.applier_environment}' && assertion.workflow_ref=='${var.infra_apply_workflow_ref}'"
   attribute_mapping = {
     "google.subject"          = "assertion.sub"
     "attribute.repository"    = "assertion.repository"

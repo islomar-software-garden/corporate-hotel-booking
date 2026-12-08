@@ -37,6 +37,30 @@ resource "google_iam_workload_identity_pool_provider" "github_pr" {
   }
 }
 
+# The plan of main before the human approves the apply (CHB-252, ADR-48ca): `push` runs on main of
+# infra-apply.yml only, pinned by `workflow_ref`. Read-only like the pull request plan, and with no
+# approval: the human approves the apply job, after reading this plan. The binding below trusts the
+# whole pool, so this provider also leads to the planner and nothing else.
+resource "google_iam_workload_identity_pool_provider" "github_main_plan" {
+  workload_identity_pool_id          = google_iam_workload_identity_pool.github_pr.workload_identity_pool_id
+  workload_identity_pool_provider_id = "github-main-plan"
+  attribute_condition                = "assertion.repository_id=='${var.github_repository_id}' && assertion.ref=='refs/heads/main' && assertion.event_name=='${var.planner_main_event_name}' && assertion.workflow_ref=='${var.infra_apply_workflow_ref}'"
+  attribute_mapping = {
+    "google.subject"          = "assertion.sub"
+    "attribute.repository"    = "assertion.repository"
+    "attribute.repository_id" = "assertion.repository_id"
+    "attribute.ref"           = "assertion.ref"
+  }
+
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 resource "google_service_account" "planner" {
   account_id   = "github-planner"
   display_name = "GitHub Actions planner (read-only)"

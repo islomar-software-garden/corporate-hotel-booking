@@ -1,0 +1,192 @@
+# CI applies infra/gcp on main after the human's approval (CHB-252, ADR-48ca).
+#
+# Job `plan`, no approval: plans main read-only as the planner, through the `github-main-plan`
+# provider, which trusts push runs of this file on main only (infra/gcp/planner.tf). It writes the
+# plain-words summary to the run summary and as a comment on the merged PR, and passes a fingerprint
+# of the addresses and actions to job `apply`. It never passes the plan.
+#
+# Job `apply`, environment `infra-apply`: waits for the human's approval. Then it plans again as
+# `github-applier` (infra/gcp/applier.tf; its provider trusts this file, on main, in this environment)
+# and asks scripts/infra_apply.py what to do:
+# - apply, when the addresses and actions equal those of job `plan`;
+# - nothing, when the plan has no change (also after the human applied a refused change locally);
+# - refuse, when the plan differs, deletes, replaces, or changes the budget. The log prints the local
+#   command with ALLOW_DESTROY. After that local apply, re-run this job: it finds nothing to do.
+# It also stops without applying when a newer commit on main changed infra/gcp: applying this one
+# would undo it. That run applies both. The job then fails, so a successful `infra-apply` deployment
+# always means main's infra/gcp of that commit is live (the deploy gate of CHB-253 reads it).
+#
+# Public repository (ADR-3c1f): no plan text, attribute value or state content reaches the log, the
+# summary or the comment. Plans, state and Terraform output stay in files in $RUNNER_TEMP of their
+# job; the log shows `Error:` lines and the apply's last line only.
+name: Infra apply
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - infra/gcp/**
+
+permissions: {}
+
+env:
+  # The project number is public (the production URL holds it).
+  PLANNER_PROVIDER: projects/1027266991110/locations/global/workloadIdentityPools/github-pr/providers/github-main-plan
+  PLANNER_SERVICE_ACCOUNT: github-planner@chb-factory-a92932.iam.gserviceaccount.com
+  APPLIER_PROVIDER: projects/1027266991110/locations/global/workloadIdentityPools/github-apply/providers/github-apply
+  APPLIER_SERVICE_ACCOUNT: github-applier@chb-factory-a92932.iam.gserviceaccount.com
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+  # Same check as ci.yml and terraform-plan.yml: the linux_amd64 line of terraform_<version>_SHA256SUMS.
+  TERRAFORM_SHA256: 4638628058e71a55212b1c563712eac03b902128f40740f3dc8174df12135061 # 1.17.1 linux_amd64
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # the OIDC token for the read-only planner
+      pull-requests: write # the comment on the merged PR, posted with the workflow token
+    outputs:
+      fingerprint: ${{ steps.plan.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Terraform (checked by SHA-256)
+        run: |
+          version=$(cat infra/gcp/.terraform-version)
+          curl -fsSL -o "$RUNNER_TEMP/terraform.zip" "https://releases.hashicorp.com/terraform/${version}/terraform_${version}_linux_amd64.zip"
+          echo "$TERRAFORM_SHA256  $RUNNER_TEMP/terraform.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          unzip -o "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.PLANNER_PROVIDER }}
+          service_account: ${{ env.PLANNER_SERVICE_ACCOUNT }}
+
+      - name: Plan main read-only (output goes to files, the log shows the summary only)
+        id: plan
+        working-directory: infra/gcp
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set +x
+          out="$RUNNER_TEMP/tf"
+          mkdir -p "$out"
+          fail() {
+            echo "::error::$1"
+            python3 -I "$GITHUB_WORKSPACE/scripts/plan_summary.py" errors "$out/$2.log" || true
+            exit 1
+          }
+          terraform init -no-color > "$out/init.log" 2>&1 || fail "terraform init failed" init
+          terraform show -json > "$out/state.json" 2> "$out/state.log" || fail "reading the state failed" state
+          python3 -I "$GITHUB_WORKSPACE/scripts/plan_summary.py" state-vars "$out/state.json" "$out/vars.env" || fail "the state lacks a variable the plan needs" state
+          rm -f "$out/state.json"
+          while IFS='=' read -r name value; do export "$name=$value"; done < "$out/vars.env"
+          rm -f "$out/vars.env"
+          terraform plan -lock=false -no-color -out="$out/plan.tfplan" > "$out/plan.log" 2>&1 || fail "terraform plan failed" plan
+          terraform show -json "$out/plan.tfplan" > "$out/plan.json" 2> "$out/show.log" || fail "reading the plan failed" show
+          python3 -I "$GITHUB_WORKSPACE/scripts/plan_summary.py" summary "$out/plan.json" "$out/body.md" --sha "$GITHUB_SHA" --run-url "$RUN_URL" --stage main | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "fingerprint=$(python3 -I "$GITHUB_WORKSPACE/scripts/infra_apply.py" fingerprint "$out/plan.json")" >> "$GITHUB_OUTPUT"
+          echo "body=$out/body.md" >> "$GITHUB_OUTPUT"
+
+      # A comment on the PR that merged this commit. A push without a PR gets the run summary only.
+      - name: Comment on the merged pull request
+        if: ${{ steps.plan.outputs.body != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BODY_FILE: ${{ steps.plan.outputs.body }}
+          REPO: ${{ github.repository }}
+        run: |
+          number=$(gh api "repos/$REPO/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            echo "No pull request merged $GITHUB_SHA; the plan is in the run summary."
+            exit 0
+          fi
+          jq -n --rawfile body "$BODY_FILE" '{body: $body}' | gh api --method POST "repos/$REPO/issues/$number/comments" --input - > /dev/null
+
+  apply:
+    needs: plan
+    environment: infra-apply
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Runs never overlap and are never cancelled midway. GitHub keeps one pending run per group: a
+    # newer commit's run replaces an older one that waits to start.
+    concurrency:
+      group: infra-apply
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read # names the run of a newer infra commit
+      id-token: write # the OIDC token for the applier
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Stop when a newer commit on main changed infra/gcp
+        id: order
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          latest=$(gh api "repos/$REPO/commits?sha=main&path=infra/gcp&per_page=1" --jq '.[0].sha // empty')
+          run_url=""
+          if [ -n "$latest" ] && [ "$latest" != "$GITHUB_SHA" ]; then
+            run_url=$(gh api "repos/$REPO/actions/workflows/infra-apply.yml/runs?head_sha=$latest" --jq '.workflow_runs[0].html_url // empty')
+          fi
+          decision=$(python3 -I scripts/infra_apply.py newer "$GITHUB_SHA" "$latest" --run-url "$run_url")
+          echo "$decision"
+          if [ "$(echo "$decision" | tail -n 1)" != "go" ]; then
+            echo "::error::Nothing applied: a newer infra commit supersedes this one."
+            exit 1
+          fi
+
+      - name: Install Terraform (checked by SHA-256)
+        run: |
+          version=$(cat infra/gcp/.terraform-version)
+          curl -fsSL -o "$RUNNER_TEMP/terraform.zip" "https://releases.hashicorp.com/terraform/${version}/terraform_${version}_linux_amd64.zip"
+          echo "$TERRAFORM_SHA256  $RUNNER_TEMP/terraform.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          unzip -o "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.APPLIER_PROVIDER }}
+          service_account: ${{ env.APPLIER_SERVICE_ACCOUNT }}
+
+      - name: Plan again as the applier, then apply only the approved changes
+        working-directory: infra/gcp
+        env:
+          EXPECTED: ${{ needs.plan.outputs.fingerprint }}
+        run: |
+          set +x
+          out="$RUNNER_TEMP/tf"
+          mkdir -p "$out"
+          fail() {
+            echo "::error::$1"
+            python3 -I "$GITHUB_WORKSPACE/scripts/plan_summary.py" errors "$out/$2.log" || true
+            exit 1
+          }
+          terraform init -no-color > "$out/init.log" 2>&1 || fail "terraform init failed" init
+          terraform show -json > "$out/state.json" 2> "$out/state.log" || fail "reading the state failed" state
+          python3 -I "$GITHUB_WORKSPACE/scripts/plan_summary.py" state-vars "$out/state.json" "$out/vars.env" || fail "the state lacks a variable the plan needs" state
+          rm -f "$out/state.json"
+          while IFS='=' read -r name value; do export "$name=$value"; done < "$out/vars.env"
+          rm -f "$out/vars.env"
+          # With the state lock: the applier writes the state.
+          terraform plan -no-color -out="$out/plan.tfplan" > "$out/plan.log" 2>&1 || fail "terraform plan failed" plan
+          terraform show -json "$out/plan.tfplan" > "$out/plan.json" 2> "$out/show.log" || fail "reading the plan failed" show
+          decision=$(python3 -I "$GITHUB_WORKSPACE/scripts/infra_apply.py" check "$out/plan.json" --expected "$EXPECTED") || { echo "$decision"; exit 1; }
+          if [ "$decision" = "nothing" ]; then
+            echo "Nothing to apply: Google Cloud already matches main." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          terraform apply -no-color "$out/plan.tfplan" > "$out/apply.log" 2>&1 || fail "terraform apply failed" apply
+          grep -E '^Apply complete!' "$out/apply.log" | tee -a "$GITHUB_STEP_SUMMARY"

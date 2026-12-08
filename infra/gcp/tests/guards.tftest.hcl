@@ -114,8 +114,17 @@ run "all_guards_pass" {
   }
   # CHB-251: the applier trusts main, the infra-apply environment and the repository ID, in its own pool.
   assert {
-    condition     = google_iam_workload_identity_pool_provider.github_apply.attribute_condition == "assertion.repository_id=='1447565814' && assertion.ref=='refs/heads/main' && assertion.environment=='infra-apply'"
-    error_message = "The applier's condition must trust the repository ID, main and the infra-apply environment only (CHB-251)."
+    condition     = google_iam_workload_identity_pool_provider.github_apply.attribute_condition == "assertion.repository_id=='1447565814' && assertion.ref=='refs/heads/main' && assertion.environment=='infra-apply' && assertion.workflow_ref=='islomar-software-garden/corporate-hotel-booking/.github/workflows/infra-apply.yml@refs/heads/main'"
+    error_message = "The applier's condition must trust the repository ID, main, the infra-apply environment and infra-apply.yml only (CHB-251, CHB-252)."
+  }
+  # CHB-252: the plan of main before the approval, read-only, from infra-apply.yml on main only, in the planner pool.
+  assert {
+    condition     = google_iam_workload_identity_pool_provider.github_main_plan.attribute_condition == "assertion.repository_id=='1447565814' && assertion.ref=='refs/heads/main' && assertion.event_name=='push' && assertion.workflow_ref=='islomar-software-garden/corporate-hotel-booking/.github/workflows/infra-apply.yml@refs/heads/main'"
+    error_message = "The planner's main provider must trust push runs of infra-apply.yml on main only (CHB-252)."
+  }
+  assert {
+    condition     = google_iam_workload_identity_pool_provider.github_main_plan.workload_identity_pool_id == google_iam_workload_identity_pool_provider.github_pr.workload_identity_pool_id
+    error_message = "The planner's main provider must live in the planner pool, so its token leads to the read-only planner only (CHB-252)."
   }
   assert {
     condition     = google_service_account_iam_member.github_apply_impersonates_applier_by_id.member == "principalSet://iam.googleapis.com/projects/1027266991110/locations/global/workloadIdentityPools/github-apply/attribute.repository_id/1447565814"
@@ -333,6 +342,28 @@ run "applier_missing_a_project_role_fails_the_plan" {
       "roles/iam.workloadIdentityPoolAdmin", "roles/monitoring.admin", "roles/resourcemanager.projectIamAdmin",
       "roles/run.admin",
     ]
+  }
+
+  expect_failures = [terraform_data.guards]
+}
+
+run "applier_condition_for_another_workflow_fails_the_plan" {
+  command = plan
+
+  # CHB-252: any other workflow on main that names infra-apply would get the applier token.
+  variables {
+    infra_apply_workflow_ref = "islomar-software-garden/corporate-hotel-booking/.github/workflows/deploy.yml@refs/heads/main"
+  }
+
+  expect_failures = [terraform_data.guards]
+}
+
+run "planner_main_condition_on_another_event_fails_the_plan" {
+  command = plan
+
+  # CHB-252: the main plan trusts push only; pull_request would bypass the terraform-plan approval.
+  variables {
+    planner_main_event_name = "pull_request"
   }
 
   expect_failures = [terraform_data.guards]

@@ -120,3 +120,15 @@ variable "applier_pool_id" {
   type        = string
   default     = "github-apply"
 }
+
+variable "infra_apply_workflow_ref" {
+  description = "The workflow on main that plans and applies infra/gcp (CHB-252). The planner's main provider and the applier trust only its tokens. guards.tf requires it."
+  type        = string
+  default     = "islomar-software-garden/corporate-hotel-booking/.github/workflows/infra-apply.yml@refs/heads/main"
+}
+
+variable "planner_main_event_name" {
+  description = "The only event the planner's main provider trusts (CHB-252). guards.tf requires push."
+  type        = string
+  default     = "push"
+}

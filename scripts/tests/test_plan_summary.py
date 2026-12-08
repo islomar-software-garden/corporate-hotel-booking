@@ -218,6 +218,44 @@ class PlainWordsTest(unittest.TestCase):
         self.assertIn("this PR changes nothing in Google Cloud.", text)
 
 
+class MainStageTest(unittest.TestCase):
+    """CHB-252: the plan of main, before the human approves the infra-apply job."""
+
+    def setUp(self):
+        self.text = summarize(PLAN, sha="abc1234", run_url="https://example.invalid/run/1", stage="main")
+
+    def test_it_says_the_merge_happened_and_the_approval_applies_it(self):
+        self.assertIn("This merge would", self.text)
+        self.assertNotIn("After the merge, this PR would", self.text)
+        self.assertIn("approves the `infra-apply` job of [this run](https://example.invalid/run/1)", self.text)
+
+    def test_a_delete_says_ci_refuses_it_and_the_run_names_the_local_command(self):
+        self.assertIn("CI refuses it", self.text)
+
+    def test_it_has_its_own_marker_and_title(self):
+        self.assertIn("<!-- chb-terraform-apply -->", self.text)
+        self.assertNotIn(MARKER, self.text)
+        self.assertIn("on `main`", self.text)
+
+    def test_no_changes_says_google_cloud_matches_main(self):
+        text = summarize({"resource_changes": []}, sha="abc1234", run_url="u", stage="main")
+        self.assertIn("Google Cloud already matches `main`", text)
+
+    def test_no_attribute_value_reaches_it(self):
+        self.assertNotIn(CANARY, self.text)
+        self.assertNotIn(EMAIL, self.text)
+
+    def test_the_command_line_takes_the_stage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = Path(tmp, "plan.json")
+            plan.write_text(json.dumps(PLAN))
+            body = Path(tmp, "body.md")
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = main(["summary", str(plan), str(body), "--sha", "abc1234", "--run-url", "u", "--stage", "main"])
+            self.assertEqual(code, 0)
+            self.assertIn("This merge would", body.read_text())
+
+
 class FailureCommentTest(unittest.TestCase):
     def test_says_the_plan_failed_and_points_to_the_run_without_details(self):
         text = failure_comment(sha="abc1234", run_url="https://example.invalid/run/1")

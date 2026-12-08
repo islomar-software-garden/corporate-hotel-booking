@@ -39,7 +39,14 @@ Never write the address in a file that git tracks, dotfiles included.
 
 `make infra-plan` stops without it. `make infra-apply` reads it from the saved plan.
 
-CI plans and never applies (see [Plan on pull requests](#plan-on-pull-requests)). The human applies locally, after the PR with the Terraform change merges:
+After a merge that changes `infra/gcp`, CI applies it once the human approves (CHB-252, ADR-48ca):
+
+1. The workflow `Infra apply` (`.github/workflows/infra-apply.yml`) plans `main` read-only and comments the plain-words summary on the merged PR.
+2. Its job `apply` waits in the environment `infra-apply`. Read the comment, then approve the job in the run ("Review deployments").
+3. The job plans again as `github-applier` and applies only if the changes equal the approved plan.
+   A delete, a replace or a budget change is refused: the log prints the local command with `ALLOW_DESTROY`. Apply it locally as below, then re-run the job.
+
+`infra/github` and refused changes stay a local apply by the human, after the PR with the Terraform change merges:
 
 1. Update `main`: `git switch main && git pull --ff-only`.
 2. Run `make infra-plan`. It writes `infra/.plans/gcp.tfplan` and `infra/.plans/github.tfplan`, and prints a summary per folder: add, change, destroy, replace and forget counts.
