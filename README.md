@@ -223,6 +223,8 @@ What the container gets:
 - Outbound HTTPS only to the hosts in `.devcontainer/allowed-hosts.txt`.
 
 At every start, `init-firewall.sh` (as root) resolves the listed hosts, adds GitHub's published address ranges and rejects any other outbound traffic.
+The launcher fetches GitHub's ranges (`https://api.github.com/meta`) on the host and keeps them for 6 hours in `~/.cache/chb-sandbox/github-ranges.txt`, mounted read-only (CHB-256).
+GitHub allows 60 unauthenticated calls per hour per IP. When it refuses, the launcher uses the cache and says so; with no cache, it names the time the limit resets.
 If any step fails, it blocks all traffic but loopback and the command does not run.
 Then `entry.sh` runs the command as user `agent`, with no capabilities and no sudo, so it cannot change the rules.
 To test the firewall: `.devcontainer/run python3 -I /usr/local/share/devcontainer/egress.py check`.

@@ -33,10 +33,20 @@ ipset destroy "$new_set" 2>/dev/null || true
 ipset create "$new_set" hash:net
 
 # GitHub publishes its address ranges; they change too often to resolve one by one.
-meta="$(curl -fsS --max-time 20 https://api.github.com/meta)"
-for cidr in $(jq -r '(.web + .api + .git)[]' <<<"$meta" | grep -v ':' | sort -u); do
+# The launcher on the host fetches them and mounts them read-only, one IPv4 range per line (CHB-256):
+# GitHub allows 60 unauthenticated calls per hour per IP, and every start used one.
+ranges_file="${GITHUB_RANGES_FILE:-/etc/chb/github-ranges.txt}"
+if [ ! -s "$ranges_file" ]; then
+  echo "init-firewall: no GitHub ranges in $ranges_file; start the container with .devcontainer/run" >&2
+  exit 1
+fi
+while IFS= read -r cidr; do
+  if ! [[ "$cidr" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$ ]]; then
+    echo "init-firewall: not an IPv4 range in $ranges_file: $cidr" >&2
+    exit 1
+  fi
   ipset add "$new_set" "$cidr" -exist
-done
+done <"$ranges_file"
 
 for host in $hosts; do
   ips="$(dig +short +time=3 +tries=2 A "$host" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' || true)"

@@ -15,15 +15,27 @@ Its outbound network is limited to .devcontainer/allowed-hosts.txt (init-firewal
 - An existing backend/.venv is hidden behind an empty tmpfs.
 - After the command, a `.git` entry in a writable folder, or a new backend/.venv, stops
   with exit code 3.
-Exit code: the command's, 3 for a stray `.git`, or 125 to 127 from Docker.
+- GitHub's address ranges (https://api.github.com/meta) are fetched here, on the host, and kept
+  in a cache for META_MAX_AGE (CHB-256). GitHub allows 60 unauthenticated calls per hour per IP,
+  and every start used one. The container gets the IPv4 ranges as a read-only file; it cannot
+  write the cache, so code in it cannot widen its own firewall.
+Exit code: the command's, 3 for a stray `.git`, 125 to 127 from Docker, or 125 when GitHub's
+ranges are neither in the cache nor available.
 """
 
 from __future__ import annotations
 
 import hashlib
+import ipaddress
+import json
 import os
 import subprocess
 import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -38,6 +50,87 @@ NODE_VOLUME_PREFIXES = {"frontend": "chb-sandbox-nm-", "backend-typescript": "ch
 # Host folders inside a writable folder that the host runs code from. The container sees an
 # empty tmpfs there; if one did not exist, its appearance after the run stops the launcher.
 HOST_ONLY = ("backend/.venv",)
+GITHUB_META_URL = "https://api.github.com/meta"
+META_MAX_AGE = 6 * 3600  # GitHub's ranges change rarely
+# Where init-firewall.sh reads the ranges inside the container.
+RANGES_TARGET = "/etc/chb/github-ranges.txt"
+
+# (status, headers, body) of one GET; status 0 when the network failed.
+Fetch = Callable[[str], tuple[int, dict[str, str], bytes]]
+
+
+class RangesError(Exception):
+    """GitHub's ranges are neither in the cache nor available now."""
+
+
+def ranges_cache() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "chb-sandbox" / "github-ranges.txt"
+
+
+def ipv4_ranges(meta: bytes) -> list[str]:
+    """The IPv4 ranges of the web, api and git keys. Anything else in the answer is dropped."""
+    data = json.loads(meta)
+    found = set()
+    for key in ("web", "api", "git"):
+        for value in data.get(key) or []:
+            try:
+                network = ipaddress.ip_network(str(value), strict=False)
+            except ValueError:
+                continue
+            if network.version == 4:
+                found.add(str(network))
+    if not found:
+        raise ValueError("no IPv4 range in GitHub's answer")
+    return sorted(found)
+
+
+def _fetch(url: str) -> tuple[int, dict[str, str], bytes]:
+    request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "chb-sandbox"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310 - a fixed https URL
+            return response.status, dict(response.headers), response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, dict(error.headers or {}), b""
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return 0, {}, b""
+
+
+def _write(path: Path, lines: list[str]) -> None:
+    """Atomic: parallel runs share the cache."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as handle:
+        handle.write("".join(f"{line}\n" for line in lines))
+    os.replace(handle.name, path)
+
+
+def _reset_hint(headers: dict[str, str]) -> str:
+    lowered = {k.lower(): v for k, v in headers.items()}
+    reset = lowered.get("x-ratelimit-reset", "")
+    if lowered.get("x-ratelimit-remaining") == "0" and reset.isdigit():
+        return f" GitHub's limit of unauthenticated calls for this IP resets at {time.strftime('%H:%M', time.localtime(int(reset)))}."
+    return ""
+
+
+def github_ranges(cache: Path, *, now: float | None = None, fetch: Fetch = _fetch) -> Path:
+    """The cache file of GitHub's IPv4 ranges, fetched again when older than META_MAX_AGE."""
+    now = time.time() if now is None else now
+    if cache.exists() and now - cache.stat().st_mtime < META_MAX_AGE:
+        return cache
+    status, headers, body = fetch(GITHUB_META_URL)
+    if status == 200:
+        try:
+            _write(cache, ipv4_ranges(body))
+            return cache
+        except ValueError:
+            cause = "its answer held no IPv4 range"
+    else:
+        cause = f"it answered HTTP {status}" if status else "the network failed"
+    if cache.exists():
+        age = time.strftime("%Y-%m-%d %H:%M", time.localtime(cache.stat().st_mtime))
+        print(f"run: GitHub's address ranges could not be fetched ({cause}); using the cache from {age}", file=sys.stderr)
+        return cache
+    raise RangesError(f"run: GitHub's address ranges could not be fetched ({cause}), and there is no cache.{_reset_hint(headers)}")
 
 
 def image_tag(context: Path = HERE) -> str:
@@ -57,7 +150,14 @@ def node_modules_volumes(top: str) -> list[str]:
 
 
 def docker_args(
-    top: str, git_common_dir: str, image: str, command: list[str], *, tty: bool, hidden: list[str] | tuple[str, ...] = ()
+    top: str,
+    git_common_dir: str,
+    image: str,
+    command: list[str],
+    *,
+    tty: bool,
+    hidden: list[str] | tuple[str, ...] = (),
+    ranges: str | None = None,
 ) -> list[str]:
     args = ["docker", "run", "--rm", "-i"]
     if tty:
@@ -70,6 +170,7 @@ def docker_args(
         *[a for d in NODE_VOLUME_PREFIXES
           for a in ("--mount", f"type=volume,source={node_modules_volume(top, d)},target={top}/{d}/node_modules")],
         "--mount", f"type=volume,source={CACHE_VOLUME},target=/home/agent/.cache",
+        *(["--mount", f"type=bind,source={ranges},target={RANGES_TARGET},readonly"] if ranges else []),
         *[a for d in hidden for a in ("--mount", f"type=tmpfs,target={top}/{d}")],
         "--workdir", top,
         image,
@@ -132,10 +233,15 @@ def main(argv: list[str]) -> int:
     except subprocess.CalledProcessError as error:
         print(f"run: docker build failed ({error.returncode})", file=sys.stderr)
         return 125
+    try:
+        ranges = github_ranges(ranges_cache())
+    except RangesError as error:
+        print(error, file=sys.stderr)
+        return 125
     prepare(top)
     existed = {d for d in HOST_ONLY if (Path(top) / d).exists()}
     tty = sys.stdin.isatty() and sys.stdout.isatty()
-    args = docker_args(top, common, tag, argv, tty=tty, hidden=sorted(existed))
+    args = docker_args(top, common, tag, argv, tty=tty, hidden=sorted(existed), ranges=str(ranges))
     code = subprocess.run(args, check=False).returncode
     stray = stray_git_entries(top) + new_host_paths(top, existed)
     if stray:

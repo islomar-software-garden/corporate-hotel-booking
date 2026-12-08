@@ -1,6 +1,10 @@
 """Tests of .devcontainer/run, the launcher that runs one command in the sandbox container (CHB-31)."""
 
+import contextlib
 import importlib.machinery
+import io
+import os
+import time
 import importlib.util
 import sys
 import tempfile
@@ -86,6 +90,85 @@ class DockerArgsTest(unittest.TestCase):
     def test_a_terminal_gets_a_tty(self):
         self.assertIn("-t", self.args(tty=True))
         self.assertNotIn("-t", self.args(tty=False))
+
+
+    def test_github_ranges_are_mounted_read_only_and_only_when_given(self):
+        mounts = self.mounts(run.docker_args(TOP, COMMON, "img", ["true"], tty=False, ranges="/home/u/.cache/r.txt"))
+        self.assertIn(f"type=bind,source=/home/u/.cache/r.txt,target={run.RANGES_TARGET},readonly", mounts)
+        self.assertFalse([m for m in self.mounts(self.args()) if run.RANGES_TARGET in m])
+
+
+META = b'{"web":["140.82.112.0/20","2a0a:a440::/29"],"api":["192.30.252.0/22","not-a-range"],"git":["140.82.112.0/20"],"hooks":["1.1.1.0/24"]}'
+
+
+class GithubRangesTest(unittest.TestCase):
+    """CHB-256: GitHub's /meta is fetched on the host, cached, and reused within META_MAX_AGE."""
+
+    def setUp(self):
+        self.cache = Path(self.enterContext(tempfile.TemporaryDirectory())) / "chb-sandbox" / "github-ranges.txt"
+        self.calls = []
+        self.answer = (200, {}, META)
+
+    def fetch(self, url):
+        self.calls.append(url)
+        return self.answer
+
+    def ranges(self, now):
+        return run.github_ranges(self.cache, now=now, fetch=self.fetch)
+
+    def test_keeps_only_ipv4_ranges_of_web_api_and_git(self):
+        path = self.ranges(now=1000.0)
+        self.assertEqual(path.read_text(encoding="utf-8"), "140.82.112.0/20\n192.30.252.0/22\n")
+
+    def test_two_starts_within_the_cache_period_make_one_call(self):
+        self.ranges(now=None)
+        self.ranges(now=None)
+        self.assertEqual(self.calls, [run.GITHUB_META_URL])
+
+    def test_a_cache_older_than_its_period_is_fetched_again(self):
+        self.ranges(now=None)
+        os.utime(self.cache, (1, 1))
+        self.ranges(now=None)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_a_spent_limit_with_a_cache_uses_the_cache_and_says_so(self):
+        self.ranges(now=None)
+        os.utime(self.cache, (1, 1))
+        self.answer = (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1796762368"}, b"")
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            path = self.ranges(now=None)
+        self.assertEqual(path, self.cache)
+        self.assertIn("using the cache from", stderr.getvalue())
+        self.assertIn("HTTP 403", stderr.getvalue())
+
+    def test_a_spent_limit_without_a_cache_names_the_cause_and_the_reset_time(self):
+        self.answer = (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1796762368"}, b"")
+        with self.assertRaises(run.RangesError) as caught:
+            self.ranges(now=None)
+        message = str(caught.exception)
+        self.assertIn("HTTP 403", message)
+        self.assertIn("no cache", message)
+        self.assertIn("resets at " + time.strftime("%H:%M", time.localtime(1796762368)), message)
+        self.assertFalse(self.cache.exists())
+
+    def test_a_429_or_a_network_failure_also_falls_back_to_the_cache(self):
+        for answer in ((429, {}, b""), (0, {}, b"")):
+            with self.subTest(status=answer[0]):
+                self.answer = (200, {}, META)
+                self.ranges(now=None)
+                os.utime(self.cache, (1, 1))
+                self.answer = answer
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(self.ranges(now=None), self.cache)
+
+    def test_an_answer_without_ipv4_ranges_does_not_replace_the_cache(self):
+        self.ranges(now=None)
+        os.utime(self.cache, (1, 1))
+        self.answer = (200, {}, b'{"web":["2a0a:a440::/29"]}')
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.ranges(now=None)
+        self.assertIn("140.82.112.0/20", self.cache.read_text(encoding="utf-8"))
 
 
 class HiddenTest(unittest.TestCase):
