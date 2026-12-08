@@ -8,10 +8,11 @@ credentials. Subcommands:
         print `sha=<commit>` for $GITHUB_OUTPUT: the commit to deploy, or `sha=` for none.
         After CI on a push: that CI run's commit. After a successful "Infra apply": the head of
         main, when CI passed on it; otherwise none, because that commit's own CI run deploys it.
-    check --sha S --repo OWNER/NAME [--repo-dir DIR]
+    check --sha S --repo OWNER/NAME [--repo-dir DIR] [--app-url URL]
         exit 0 when infra/gcp at S equals infra/gcp at the commit of the latest successful
-        `infra-apply` deployment, and S is not older than the commit in production; else exit 1
-        and name the missing apply.
+        `infra-apply` deployment, and S is not older than the commit production serves (the
+        version of URL/api/health); else exit 1 and name the missing apply.
+Both write their message to $GITHUB_STEP_SUMMARY when it is set.
 
 `main` is one line of commits. A commit with no infra change carries the app code of the commits
 before it, so it also waits for an earlier infra change that is not applied yet. One deploy runs at
@@ -24,19 +25,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
-from collections.abc import Callable
+import urllib.request
+from collections.abc import Callable, Mapping
 from typing import Any
 
 CI_PATH = ".github/workflows/ci.yml"
 INFRA_APPLY_PATH = ".github/workflows/infra-apply.yml"
 ENVIRONMENT = "infra-apply"
-PRODUCTION = "production"
-# The deployments `scripts/deploy_event.py` writes after each deploy name the deployed commit, and
-# succeed only when deploy and smoke passed. The ones Actions creates for a job in `production` name
-# main's head when the run started (`github.sha` of a workflow_run run), not the deployed commit.
-DEPLOYED_TASK = "deploy-event"
 INFRA = "infra/gcp"
 # Enough history to find the latest successful apply behind failed, waiting and superseded ones.
 MAX_DEPLOYMENTS = 100
@@ -58,14 +56,15 @@ def short(sha: str) -> str:
 
 
 def latest_applied(deployments: list[dict[str, Any]], statuses_of: Callable[[int], list[dict[str, Any]]]) -> str | None:
-    """The commit of the newest deployment whose last status is `success`.
+    """The commit of the newest deployment whose last status, `inactive` aside, is `success`.
 
     GitHub documents no order for either list, so both are sorted here: deployments by creation
     time, statuses by id. A superseded apply fails its run, so its last status is `failure`.
+    GitHub marks earlier successful deployments of an environment `inactive`: that is not a failure.
     """
     for item in sorted(deployments, key=lambda d: (d.get("created_at") or "", d["id"]), reverse=True):
-        statuses = statuses_of(item["id"])
-        if statuses and max(statuses, key=lambda s: s["id"])["state"] == "success":
+        states = [s["state"] for s in sorted(statuses_of(item["id"]), key=lambda s: s["id"]) if s["state"] != "inactive"]
+        if states and states[-1] == "success":
             return item["sha"]
     return None
 
@@ -122,15 +121,26 @@ def target(trigger_path: str, trigger_sha: str, main_sha: str, ci_succeeded: Cal
     return None, f"Unexpected trigger {trigger_path}: nothing deployed."
 
 
-def latest_successful(gh: Gh, repo: str, environment: str, task: str = "") -> str | None:
-    only_task = f"&task={task}" if task else ""
-    deployments = gh(f"repos/{repo}/deployments?environment={environment}{only_task}&per_page={MAX_DEPLOYMENTS}")
-    return latest_applied(deployments, lambda ident: gh(f"repos/{repo}/deployments/{ident}/statuses?per_page=100"))
+def served_version(app_url: str) -> str | None:
+    """The commit production serves, from its health answer; None when it cannot be read.
+
+    GitHub's deployment records do not name it: Actions records main's head when a workflow_run run
+    starts, and the deploy-event records fail when smoke fails although the new version is live.
+    """
+    if not app_url:
+        return None
+    try:
+        with urllib.request.urlopen(f"{app_url.rstrip('/')}/api/health", timeout=15) as answer:  # noqa: S310 - the app's own URL
+            version = json.load(answer).get("version")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return version if isinstance(version, str) else None
 
 
-def run_check(repo_dir: str, repo: str, sha: str, gh: Gh = gh_api) -> tuple[int, str]:
-    applied = latest_successful(gh, repo, ENVIRONMENT)
-    deployed = latest_successful(gh, repo, PRODUCTION, DEPLOYED_TASK)
+def run_check(repo_dir: str, repo: str, sha: str, gh: Gh = gh_api, served: Callable[[], str | None] = lambda: None) -> tuple[int, str]:
+    deployments = gh(f"repos/{repo}/deployments?environment={ENVIRONMENT}&per_page={MAX_DEPLOYMENTS}")
+    applied = latest_applied(deployments, lambda ident: gh(f"repos/{repo}/deployments/{ident}/statuses?per_page=100"))
+    deployed = served()
 
     def run_url(commit: str) -> str:
         fallback = 'find its "Infra apply" run in the Actions tab, or apply it locally (infra/README.md)'
@@ -155,7 +165,14 @@ def run_target(repo_dir: str, repo: str, trigger_path: str, trigger_sha: str, ma
     return target(trigger_path, trigger_sha, main_sha, ci_succeeded)
 
 
-def main(argv: list[str] | None = None) -> int:
+def write_summary(env: Mapping[str, str], text: str) -> None:
+    path = env.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as summary:
+            summary.write(text + "\n")
+
+
+def main(argv: list[str] | None = None, env: Mapping[str, str] = os.environ, gh: Gh = gh_api) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("target", "check"):
@@ -166,14 +183,17 @@ def main(argv: list[str] | None = None) -> int:
     sub.choices["target"].add_argument("--trigger-sha", required=True)
     sub.choices["target"].add_argument("--main-ref", required=True)
     sub.choices["check"].add_argument("--sha", required=True)
+    sub.choices["check"].add_argument("--app-url", default="")
     args = parser.parse_args(argv)
     if args.command == "target":
-        sha, message = run_target(args.repo_dir, args.repo, args.trigger_path, args.trigger_sha, args.main_ref)
+        sha, message = run_target(args.repo_dir, args.repo, args.trigger_path, args.trigger_sha, args.main_ref, gh)
         print(message, file=sys.stderr)
+        write_summary(env, message)
         print(f"sha={sha or ''}")
         return 0
-    code, message = run_check(args.repo_dir, args.repo, args.sha)
+    code, message = run_check(args.repo_dir, args.repo, args.sha, gh, lambda: served_version(args.app_url))
     print(message if code == 0 else f"::error::{message}")
+    write_summary(env, message)
     return code
 
 

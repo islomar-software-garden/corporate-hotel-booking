@@ -5,11 +5,13 @@ latest successful `infra-apply` deployment. Otherwise the gate fails at once and
 apply. A successful "Infra apply" run starts a deploy of the head of `main`, once CI passed on it.
 """
 
+import io
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -81,10 +83,14 @@ class LatestAppliedTest(unittest.TestCase):
                 deployment("aaa", 1, "2026-12-08T20:00:00Z", ["success"]),
                 deployment("bbb", 2, "2026-12-08T21:00:00Z", ["in_progress", "failure"]),
                 deployment("ccc", 3, "2026-12-08T22:00:00Z", ["waiting"]),
-                deployment("ddd", 4, "2026-12-08T23:00:00Z", ["success", "inactive"]),
+                deployment("ddd", 4, "2026-12-08T23:00:00Z", ["success", "failure", "inactive"]),
             ),
             "aaa",
         )
+
+    def test_a_successful_apply_that_github_marked_inactive_still_counts(self):
+        # GitHub marks earlier successful deployments of a non-production environment inactive.
+        self.assertEqual(self.latest(deployment("aaa", 1, "t", ["in_progress", "success", "inactive"])), "aaa")
 
     def test_the_last_status_comes_from_its_id_not_from_the_list(self):
         self.assertEqual(self.latest({"id": 1, "sha": "aaa", "created_at": "t", "statuses": [{"id": 12, "state": "success"}, {"id": 11, "state": "in_progress"}]}), "aaa")
@@ -201,13 +207,11 @@ class MainTest(unittest.TestCase):
         head = repo.commit("backend/app.py", "h")
         answers = {
             "repos/o/r/deployments?environment=infra-apply&per_page=100": [{"id": 1, "sha": applied, "created_at": "t"}],
-            # Only deploy_event.py's deployments name the deployed commit (review f9f959c).
-            "repos/o/r/deployments?environment=production&task=deploy-event&per_page=100": [{"id": 2, "sha": head, "created_at": "t"}],
             "repos/o/r/deployments/1/statuses?per_page=100": [{"id": 10, "state": "success"}],
-            "repos/o/r/deployments/2/statuses?per_page=100": [{"id": 20, "state": "success"}],
         }
-        self.assertEqual(deploy_gate.run_check(str(repo.dir), "o/r", head, answers.__getitem__)[0], 0)
-        code, output = deploy_gate.run_check(str(repo.dir), "o/r", older, answers.__getitem__)
+        # Production serves HEAD: its health answer names it (reviews f9f959c and d94766f).
+        self.assertEqual(deploy_gate.run_check(str(repo.dir), "o/r", head, answers.__getitem__, lambda: head)[0], 0)
+        code, output = deploy_gate.run_check(str(repo.dir), "o/r", older, answers.__getitem__, lambda: head)
         self.assertEqual(code, 1)
         self.assertIn("older than", output)
 
@@ -244,6 +248,38 @@ class MainTest(unittest.TestCase):
         self.assertEqual(sha, head)
         self.assertEqual(asked, [f"repos/o/r/actions/workflows/ci.yml/runs?head_sha={head}&event=push&status=success&per_page=1"])
         self.assertIsNone(deploy_gate.run_target(str(repo.dir), "o/r", INFRA_APPLY, "infra", "main", gh(0))[0])
+
+    def test_the_cli_prints_the_output_line_and_writes_the_summary(self):
+        repo = Repository(self)
+        applied = repo.commit("infra/gcp/main.tf", "v1")
+        infra = repo.commit("infra/gcp/main.tf", "v2")
+        summary = Path(self.enterContext(tempfile.TemporaryDirectory())) / "summary.md"
+        env = {"GITHUB_STEP_SUMMARY": str(summary)}
+
+        def gh(path: str):
+            if "ci.yml" in path:
+                return {"total_count": 1}
+            if "/actions/" in path:
+                return {"workflow_runs": []}
+            if "statuses" in path:
+                return [{"id": 10, "state": "success"}]
+            return [{"id": 1, "sha": applied, "created_at": "t"}]
+
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = deploy_gate.main(["target", "--repo", "o/r", "--repo-dir", str(repo.dir), "--trigger-path", INFRA_APPLY, "--trigger-sha", "x", "--main-ref", "main"], env, gh)
+        self.assertEqual((code, out.getvalue()), (0, f"sha={infra}\n"))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = deploy_gate.main(["check", "--repo", "o/r", "--repo-dir", str(repo.dir), "--sha", infra], env, gh)
+        self.assertEqual(code, 1)
+        self.assertTrue(out.getvalue().startswith("::error::"))
+        self.assertIn("not applied yet", summary.read_text(encoding="utf-8"))
+        self.assertNotIn("::error::", summary.read_text(encoding="utf-8"))
+
+    def test_the_served_version_comes_from_the_health_answer(self):
+        self.assertIsNone(deploy_gate.served_version(""))
+        self.assertIsNone(deploy_gate.served_version("http://127.0.0.1:9"))
 
     def test_check_exits_1_with_the_message_when_the_gate_refuses(self):
         repo = Repository(self)
@@ -293,9 +329,10 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertLess(self.gate.index("\"$script\" target --repo"), self.gate.index("check_deploy_commit.py"))
         self.assertLess(self.gate.index("check_deploy_commit.py"), self.gate.index("deploy_gate.py\" check"))
         self.assertRegex(self.gate, r"(?m)^      sha: \$\{\{ steps\.target\.outputs\.sha \}\}$")
-        # The default `bash -e` has no pipefail: a refused gate piped into `tee` would pass.
         check_step = self.gate[self.gate.index("Infra of the commit is applied") :]
-        self.assertRegex(check_step, r"(?m)^        shell: bash\b")
+        # A refused gate must fail its step: no pipe can hide its exit code.
+        self.assertNotIn("| tee", check_step)
+        self.assertIn('--app-url "$APP_URL"', check_step)
 
     def test_every_job_deploys_the_commit_the_gate_chose(self):
         for name, body in self.jobs.items():

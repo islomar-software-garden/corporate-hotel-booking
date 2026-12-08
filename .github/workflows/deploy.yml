@@ -79,8 +79,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ steps.target.outputs.sha }}
-        shell: bash # -o pipefail: the gate's exit code survives the `| tee`
-        run: python3 -I "$RUNNER_TEMP/deploy_gate.py" check --repo "$REPO" --sha "$SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          APP_URL: ${{ vars.APP_URL }} # its /api/health names the commit production serves
+        # bash with pipefail, like every step that may pipe; the script writes the summary itself.
+        shell: bash
+        run: python3 -I "$RUNNER_TEMP/deploy_gate.py" check --repo "$REPO" --sha "$SHA" --app-url "$APP_URL"
 
   deploy:
     needs: gate
