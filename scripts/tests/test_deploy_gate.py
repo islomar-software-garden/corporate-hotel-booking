@@ -207,12 +207,12 @@ class MainTest(unittest.TestCase):
         older = repo.commit("backend/app.py", "g")
         head = repo.commit("backend/app.py", "h")
         answers = {
-            "repos/o/r/deployments?environment=infra-apply&per_page=100": [{"id": 1, "sha": applied, "created_at": "t"}],
+            "repos/o/r/deployments?environment=infra-apply&ref=main&per_page=100": [{"id": 1, "ref": "main", "sha": applied, "created_at": "t"}],
             "repos/o/r/deployments/1/statuses?per_page=100": [{"id": 10, "state": "success"}],
         }
         # Production serves HEAD: its health answer names it (reviews f9f959c and d94766f).
-        self.assertEqual(deploy_gate.run_check(str(repo.dir), "o/r", head, answers.__getitem__, lambda: head)[0], 0)
-        code, output = deploy_gate.run_check(str(repo.dir), "o/r", older, answers.__getitem__, lambda: head)
+        self.assertEqual(deploy_gate.run_check(str(repo.dir), "o/r", head, answers.__getitem__, lambda: head, "main")[0], 0)
+        code, output = deploy_gate.run_check(str(repo.dir), "o/r", older, answers.__getitem__, lambda: head, "main")
         self.assertEqual(code, 1)
         self.assertIn("older than", output)
 
@@ -226,9 +226,9 @@ class MainTest(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, ["gh", "api", path], stderr="HTTP 403")
             if "statuses" in path:
                 return [{"id": 10, "state": "success"}]
-            return [{"id": 1, "sha": applied, "created_at": "t"}] if "infra-apply" in path else []
+            return [{"id": 1, "ref": "main", "sha": applied, "created_at": "t"}] if "infra-apply" in path else []
 
-        code, output = deploy_gate.run_check(str(repo.dir), "o/r", infra, gh)
+        code, output = deploy_gate.run_check(str(repo.dir), "o/r", infra, gh, main_ref="main")
         self.assertEqual(code, 1)
         self.assertIn(infra[:7], output)
         self.assertIn("Actions tab", output)
@@ -264,7 +264,7 @@ class MainTest(unittest.TestCase):
                 return {"workflow_runs": []}
             if "statuses" in path:
                 return [{"id": 10, "state": "success"}]
-            return [{"id": 1, "sha": applied, "created_at": "t"}]
+            return [{"id": 1, "ref": "main", "sha": applied, "created_at": "t"}]
 
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
@@ -272,7 +272,7 @@ class MainTest(unittest.TestCase):
         self.assertEqual((code, out.getvalue()), (0, f"sha={infra}\n"))
         out = io.StringIO()
         with redirect_stdout(out):
-            code = deploy_gate.main(["check", "--repo", "o/r", "--repo-dir", str(repo.dir), "--sha", infra], env, gh)
+            code = deploy_gate.main(["check", "--repo", "o/r", "--repo-dir", str(repo.dir), "--sha", infra, "--main-ref", "main"], env, gh)
         self.assertEqual(code, 1)
         self.assertTrue(out.getvalue().startswith("::error::"))
         self.assertIn("not applied yet", summary.read_text(encoding="utf-8"))
@@ -289,7 +289,34 @@ class MainTest(unittest.TestCase):
             with self.subTest(body=body), answering(body):
                 self.assertIsNone(deploy_gate.served_version("https://app.test"))
         self.assertIsNone(deploy_gate.served_version(""))
-        self.assertIsNone(deploy_gate.served_version("http://127.0.0.1:9"))
+        with mock.patch.object(deploy_gate.urllib.request, "urlopen", side_effect=TimeoutError):
+            self.assertIsNone(deploy_gate.served_version("https://app.test"))
+
+    def test_an_apply_of_another_branch_does_not_stand_for_main(self):
+        repo = Repository(self)
+        applied = repo.commit("infra/gcp/main.tf", "v1")
+        infra = repo.commit("infra/gcp/main.tf", "v2")
+        repo.git("checkout", "-q", "-b", "other", applied)
+        repo.commit("backend/side.py", "side")  # so SIDE is not the same commit as INFRA
+        side = repo.commit("infra/gcp/main.tf", "v2")
+        repo.git("checkout", "-q", "main")
+        listed = [
+            {"id": 3, "ref": "other", "sha": side, "created_at": "t3"},
+            {"id": 2, "ref": "main", "sha": side, "created_at": "t2"},
+            {"id": 1, "ref": "main", "sha": applied, "created_at": "t1"},
+        ]
+
+        def gh(path: str):
+            if "/actions/" in path:
+                return {"workflow_runs": []}
+            if "statuses" in path:
+                return [{"id": 10, "state": "success"}]
+            return listed
+
+        code, output = deploy_gate.run_check(str(repo.dir), "o/r", infra, gh, main_ref="main")
+        self.assertEqual(code, 1)
+        # The side branch has the same infra/gcp tree as INFRA: counted, it would let INFRA through.
+        self.assertIn(infra[:7], output)
 
     def test_check_exits_1_with_the_message_when_the_gate_refuses(self):
         repo = Repository(self)

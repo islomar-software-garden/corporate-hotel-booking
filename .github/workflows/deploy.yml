@@ -5,8 +5,8 @@ name: Deploy
 run-name: Deploy after ${{ github.event.workflow_run.name }} ${{ github.event.workflow_run.head_sha }} (${{ github.event.workflow_run.display_title }})
 
 on:
-  # zizmor flags workflow_run as dangerous. The deploy job runs only for successful CI runs
-  # of `push` events on this repository's main branch, never for pull requests or forks.
+  # zizmor flags workflow_run as dangerous. The deploy jobs run only after successful push runs
+  # of CI or Infra apply on this repository's main branch, never for pull requests or forks.
   workflow_run: # zizmor: ignore[dangerous-triggers]
     # CHB-253: also after a successful "Infra apply", so the code the gate held back ships right after
     # the apply. Both are push runs on main; the gate checks which file ran.

@@ -8,9 +8,9 @@ credentials. Subcommands:
         print `sha=<commit>` for $GITHUB_OUTPUT: the commit to deploy, or `sha=` for none.
         After CI on a push: that CI run's commit. After a successful "Infra apply": the head of
         main, when CI passed on it; otherwise none, because that commit's own CI run deploys it.
-    check --sha S --repo OWNER/NAME [--repo-dir DIR] [--app-url URL]
+    check --sha S --repo OWNER/NAME [--repo-dir DIR] [--app-url URL] [--main-ref REF]
         exit 0 when infra/gcp at S equals infra/gcp at the commit of the latest successful
-        `infra-apply` deployment, and S is not older than the commit production serves (the
+        `infra-apply` deployment of main (REF, default refs/remotes/origin/main), and S is not older than the commit production serves (the
         version of URL/api/health); else exit 1 and name the missing apply.
 Both write their message to $GITHUB_STEP_SUMMARY when it is set.
 
@@ -137,8 +137,15 @@ def served_version(app_url: str) -> str | None:
     return version if isinstance(version, str) else None
 
 
-def run_check(repo_dir: str, repo: str, sha: str, gh: Gh = gh_api, served: Callable[[], str | None] = lambda: None) -> tuple[int, str]:
-    deployments = gh(f"repos/{repo}/deployments?environment={ENVIRONMENT}&per_page={MAX_DEPLOYMENTS}")
+def on_main(repo_dir: str, main_ref: str, deployments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Only applies of main: a job of another branch in `infra-apply` must not stand for main's infra."""
+    return [d for d in deployments if d.get("ref") == "main" and is_ancestor(repo_dir, d["sha"], main_ref)]
+
+
+def run_check(
+    repo_dir: str, repo: str, sha: str, gh: Gh = gh_api, served: Callable[[], str | None] = lambda: None, main_ref: str = "refs/remotes/origin/main"
+) -> tuple[int, str]:
+    deployments = on_main(repo_dir, main_ref, gh(f"repos/{repo}/deployments?environment={ENVIRONMENT}&ref=main&per_page={MAX_DEPLOYMENTS}"))
     applied = latest_applied(deployments, lambda ident: gh(f"repos/{repo}/deployments/{ident}/statuses?per_page=100"))
     deployed = served()
 
@@ -184,6 +191,7 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] = os.environ, gh:
     sub.choices["target"].add_argument("--main-ref", required=True)
     sub.choices["check"].add_argument("--sha", required=True)
     sub.choices["check"].add_argument("--app-url", default="")
+    sub.choices["check"].add_argument("--main-ref", default="refs/remotes/origin/main")
     args = parser.parse_args(argv)
     if args.command == "target":
         sha, message = run_target(args.repo_dir, args.repo, args.trigger_path, args.trigger_sha, args.main_ref, gh)
@@ -191,7 +199,7 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] = os.environ, gh:
         write_summary(env, message)
         print(f"sha={sha or ''}")
         return 0
-    code, message = run_check(args.repo_dir, args.repo, args.sha, gh, lambda: served_version(args.app_url))
+    code, message = run_check(args.repo_dir, args.repo, args.sha, gh, lambda: served_version(args.app_url), args.main_ref)
     print(message if code == 0 else f"::error::{message}")
     write_summary(env, message)
     return code
