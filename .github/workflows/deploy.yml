@@ -59,11 +59,12 @@ jobs:
           REPO: ${{ github.repository }}
           TRIGGER_PATH: ${{ github.event.workflow_run.path }}
           TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
+          APP_URL: ${{ vars.APP_URL }} # the head deploys only if it passes the gate, rollback guard included
         run: |
           git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
           script="$RUNNER_TEMP/deploy_gate.py"
           git show refs/remotes/origin/main:scripts/deploy_gate.py > "$script"
-          python3 -I "$script" target --repo "$REPO" --trigger-path "$TRIGGER_PATH" --trigger-sha "$TRIGGER_SHA" --main-ref refs/remotes/origin/main >> "$GITHUB_OUTPUT"
+          python3 -I "$script" target --repo "$REPO" --trigger-path "$TRIGGER_PATH" --trigger-sha "$TRIGGER_SHA" --main-ref refs/remotes/origin/main --app-url "$APP_URL" >> "$GITHUB_OUTPUT"
       - name: The commit is on main
         if: steps.target.outputs.sha != ''
         env:

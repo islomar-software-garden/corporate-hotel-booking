@@ -4,9 +4,10 @@
 `.github/workflows/deploy.yml` runs this from main's copy, in its `gate` job, which holds no
 credentials. Subcommands:
 
-    target --trigger-path P --trigger-sha S --main-ref REF --repo OWNER/NAME [--repo-dir DIR]
+    target --trigger-path P --trigger-sha S --main-ref REF --repo OWNER/NAME [--repo-dir DIR] [--app-url URL]
         print `sha=<commit>` for $GITHUB_OUTPUT: the commit to deploy, or `sha=` for none.
-        After CI on a push: that CI run's commit. After a successful "Infra apply": the head of
+        After CI on a push: the head of main when it passed CI and the check below, else that CI
+        run's commit. After a successful "Infra apply": the head of
         main, when CI passed on it; otherwise none, because that commit's own CI run deploys it.
     check --sha S --repo OWNER/NAME [--repo-dir DIR] [--app-url URL] [--main-ref REF]
         exit 0 when infra/gcp at S equals infra/gcp at the commit of the latest successful
@@ -26,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.request
@@ -110,9 +112,18 @@ def check(repo_dir: str, sha: str, applied: str | None, run_url: Callable[[str],
     )
 
 
-def target(trigger_path: str, trigger_sha: str, main_sha: str, ci_succeeded: Callable[[str], bool]) -> tuple[str | None, str]:
-    """(commit to deploy or None, message)."""
+def target(
+    trigger_path: str, trigger_sha: str, main_sha: str, ci_succeeded: Callable[[str], bool], deployable: Callable[[str], bool] = lambda _: True
+) -> tuple[str | None, str]:
+    """(commit to deploy or None, message).
+
+    The deploy-production concurrency group keeps one pending run, and a newer one replaces it. So a
+    CI run ships the head of main when the head passed CI and the gate: a late run of an older commit
+    that replaces the pending post-apply deploy still ships the newest deployable commit (review 7a169e8).
+    """
     if trigger_path == CI_PATH:
+        if main_sha != trigger_sha and ci_succeeded(main_sha) and deployable(main_sha):
+            return main_sha, f"CI passed on {short(trigger_sha)}; the head of main, {short(main_sha)}, passed CI and the gate: deploying the head."
         return trigger_sha, f"CI passed on {short(trigger_sha)}: deploying it."
     if trigger_path == INFRA_APPLY_PATH:
         if ci_succeeded(main_sha):
@@ -134,7 +145,8 @@ def served_version(app_url: str) -> str | None:
             version = json.load(answer).get("version")
     except (OSError, ValueError, AttributeError):
         return None
-    return version if isinstance(version, str) else None
+    # It reaches git as an argument: only a full commit id, never an option such as `-x`.
+    return version if isinstance(version, str) and re.fullmatch(r"[0-9a-f]{40}", version) else None
 
 
 def on_main(repo_dir: str, main_ref: str, deployments: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -162,14 +174,19 @@ def run_check(
     return (0 if ok else 1), message
 
 
-def run_target(repo_dir: str, repo: str, trigger_path: str, trigger_sha: str, main_ref: str, gh: Gh = gh_api) -> tuple[str | None, str]:
+def run_target(
+    repo_dir: str, repo: str, trigger_path: str, trigger_sha: str, main_ref: str, gh: Gh = gh_api, served: Callable[[], str | None] = lambda: None
+) -> tuple[str | None, str]:
     main_sha = git(repo_dir, "rev-parse", main_ref)
 
     def ci_succeeded(sha: str) -> bool:
         runs = gh(f"repos/{repo}/actions/workflows/ci.yml/runs?head_sha={sha}&event=push&status=success&per_page=1")
         return bool(runs.get("total_count"))
 
-    return target(trigger_path, trigger_sha, main_sha, ci_succeeded)
+    def deployable(sha: str) -> bool:
+        return run_check(repo_dir, repo, sha, gh, served, main_ref)[0] == 0
+
+    return target(trigger_path, trigger_sha, main_sha, ci_succeeded, deployable)
 
 
 def write_summary(env: Mapping[str, str], text: str) -> None:
@@ -189,12 +206,13 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] = os.environ, gh:
     sub.choices["target"].add_argument("--trigger-path", required=True)
     sub.choices["target"].add_argument("--trigger-sha", required=True)
     sub.choices["target"].add_argument("--main-ref", required=True)
+    sub.choices["target"].add_argument("--app-url", default="")
     sub.choices["check"].add_argument("--sha", required=True)
     sub.choices["check"].add_argument("--app-url", default="")
     sub.choices["check"].add_argument("--main-ref", default="refs/remotes/origin/main")
     args = parser.parse_args(argv)
     if args.command == "target":
-        sha, message = run_target(args.repo_dir, args.repo, args.trigger_path, args.trigger_sha, args.main_ref, gh)
+        sha, message = run_target(args.repo_dir, args.repo, args.trigger_path, args.trigger_sha, args.main_ref, gh, lambda: served_version(args.app_url))
         print(message, file=sys.stderr)
         write_summary(env, message)
         print(f"sha={sha or ''}")

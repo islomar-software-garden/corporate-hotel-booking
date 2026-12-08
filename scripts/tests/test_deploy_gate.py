@@ -6,6 +6,7 @@ apply. A successful "Infra apply" run starts a deploy of the head of `main`, onc
 """
 
 import io
+import json
 import re
 import subprocess
 import sys
@@ -183,9 +184,20 @@ class TargetTest(unittest.TestCase):
 
         return deploy_gate.target(path, "trigger", "head", ci_succeeded)
 
-    def test_a_ci_run_deploys_its_own_commit(self):
-        self.assertEqual(self.target(CI)[0], "trigger")
-        self.assertEqual(self.asked, [])
+    def test_a_ci_run_deploys_its_own_commit_when_the_head_has_not_passed_ci(self):
+        self.assertEqual(self.target(CI, ci_passed=False)[0], "trigger")
+        self.assertEqual(self.asked, ["head"])
+
+    def test_a_ci_run_deploys_the_head_of_main_when_it_passed_ci_and_the_gate(self):
+        # Review 7a169e8: one pending run per concurrency group, so whichever run survives ships the newest.
+        self.assertEqual(self.target(CI)[0], "head")
+
+    def test_a_ci_run_deploys_its_own_commit_when_the_head_fails_the_gate(self):
+        sha, _ = deploy_gate.target(CI, "trigger", "head", lambda _: True, lambda _: False)
+        self.assertEqual(sha, "trigger")
+
+    def test_the_ci_run_of_the_head_deploys_it_without_asking_again(self):
+        self.assertEqual(deploy_gate.target(CI, "head", "head", lambda _: self.fail("asked"))[0], "head")
 
     def test_a_successful_infra_apply_deploys_the_head_of_main(self):
         self.assertEqual(self.target(INFRA_APPLY)[0], "head")
@@ -282,13 +294,17 @@ class MainTest(unittest.TestCase):
         def answering(body: bytes):
             return mock.patch.object(deploy_gate.urllib.request, "urlopen", return_value=io.BytesIO(body))
 
-        with answering(b'{"status": "ok", "version": "abc123"}') as opened:
-            self.assertEqual(deploy_gate.served_version("https://app.test/"), "abc123")
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        with answering(json.dumps({"status": "ok", "version": sha}).encode()) as opened:
+            self.assertEqual(deploy_gate.served_version("https://app.test/"), sha)
         self.assertEqual(opened.call_args.args[0], "https://app.test/api/health")
         for body in (b'{"version": 5}', b'["abc123"]', b"not json"):
             with self.subTest(body=body), answering(body):
                 self.assertIsNone(deploy_gate.served_version("https://app.test"))
         self.assertIsNone(deploy_gate.served_version(""))
+        for version in ("-oops", "abc123", "A" * 40, "a" * 41):
+            with self.subTest(version=version), answering(json.dumps({"version": version}).encode()):
+                self.assertIsNone(deploy_gate.served_version("https://app.test"))
         with mock.patch.object(deploy_gate.urllib.request, "urlopen", side_effect=TimeoutError):
             self.assertIsNone(deploy_gate.served_version("https://app.test"))
 
@@ -317,6 +333,36 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 1)
         # The side branch has the same infra/gcp tree as INFRA: counted, it would let INFRA through.
         self.assertIn(infra[:7], output)
+
+    def test_a_late_ci_run_of_an_older_commit_ships_the_head_held_back_for_the_apply(self):
+        # Review 7a169e8. INFRA changes infra/gcp; G and H follow. H's own CI deploy failed at the gate.
+        # The apply succeeds and queues a deploy of H; the late CI deploy of G replaces it in the
+        # concurrency group. G's run must ship H, else H waits for the next merge.
+        repo = Repository(self)
+        repo.commit("infra/gcp/main.tf", "v1")
+        infra = repo.commit("infra/gcp/main.tf", "v2")
+        late = repo.commit("backend/app.py", "g")
+        head = repo.commit("backend/app.py", "h")
+        before = repo.git("rev-parse", f"{infra}~1")
+
+        def gh_after_apply_of(applied: str):
+            def gh(path: str):
+                if "ci.yml" in path:
+                    return {"total_count": 1}
+                if "/actions/" in path:
+                    return {"workflow_runs": []}
+                if "statuses" in path:
+                    return [{"id": 10, "state": "success"}]
+                return [{"id": 1, "ref": "main", "sha": applied, "created_at": "t"}]
+
+            return gh
+
+        sha, message = deploy_gate.run_target(str(repo.dir), "o/r", CI, late, "main", gh_after_apply_of(infra), lambda: before)
+        self.assertEqual(sha, head, message)
+        self.assertEqual(deploy_gate.run_check(str(repo.dir), "o/r", sha, gh_after_apply_of(infra), lambda: before, "main")[0], 0)
+        # Before the apply, the head fails the gate, so G's run keeps G, which the gate then refuses too.
+        sha, _ = deploy_gate.run_target(str(repo.dir), "o/r", CI, late, "main", gh_after_apply_of(before), lambda: before)
+        self.assertEqual(sha, late)
 
     def test_check_exits_1_with_the_message_when_the_gate_refuses(self):
         repo = Repository(self)
