@@ -498,16 +498,28 @@ class UpdateRisksTest(unittest.TestCase):
         # Human decision 2026-11-19 (CHB-206): CI is the gate for 0.x minors.
         self.assertEqual(update_risks([self.entry("minor", "0.55.0")], "uv"), [])
 
-    def test_majors_playwright_and_unknown_types_need_a_human(self):
-        unknown = {**self.entry("minor"), "update-type": "version-update:semver-other"}
+    def test_majors_and_playwright_are_safe(self):
+        # Human decision 2026-12-08 (CHB-262): the checks decide. A Playwright update without its
+        # image fails `e2e` (scripts/check_playwright_image.py), so it cannot merge.
         cases = {
             "major": [self.entry("major")],
             "zero-x major": [self.entry("major", "1.0.0")],
             "zero-x playwright minor": [self.entry("minor", "0.55.0", name="@playwright/test")],
             "playwright": [self.entry("patch", name="@playwright/test")],
+            "playwright major": [self.entry("major", name="@playwright/test")],
+            "real major": parse_updated_dependencies(PR3_MAJOR),
+        }
+        for name, dependencies in cases.items():
+            with self.subTest(name):
+                self.assertEqual(update_risks(dependencies, "npm_and_yarn"), [])
+
+    def test_unknown_types_need_a_human(self):
+        # An unknown type also stands for what the readers refuse: another package that moves,
+        # an install script, a file from outside the registry (CHB-245, CHB-238).
+        unknown = {**self.entry("minor"), "update-type": "version-update:semver-other"}
+        cases = {
             "unknown update type": [unknown],
             "no update type": parse_updated_dependencies(PR2_REQUIREMENT_UPDATE),
-            "real major": parse_updated_dependencies(PR3_MAJOR),
             "no dependencies": [],
             "unparsed": None,
         }
@@ -521,14 +533,15 @@ class UpdateRisksTest(unittest.TestCase):
 
 
 class DependabotUpdateTypeTest(unittest.TestCase):
-    def test_a_dependabot_major_needs_the_owner(self):
+    def test_a_dependabot_major_passes_unattended(self):
         verdict = decide(evidence(commits=[dependabot_commit(message=PR3_MAJOR)]))
-        self.assertFalse(verdict.ok)
-        self.assertIn("jsdom: major update", verdict.message)
+        self.assertTrue(verdict.ok, verdict.message)
 
-    def test_owner_approval_lets_a_major_through(self):
+    def test_owner_approval_lets_an_unknown_type_through(self):
+        unknown = PR3_MAJOR.replace("semver-major", "semver-other")
+        self.assertFalse(decide(evidence(commits=[dependabot_commit(message=unknown)])).ok)
         verdict = decide(
-            evidence(commits=[dependabot_commit(message=PR3_MAJOR)], reviews=[review("APPROVED")])
+            evidence(commits=[dependabot_commit(message=unknown)], reviews=[review("APPROVED")])
         )
         self.assertTrue(verdict.ok)
 
@@ -582,13 +595,12 @@ class RangeUpdateTest(unittest.TestCase):
         verdict = self.decide_195()
         self.assertTrue(verdict.ok, verdict.message)
 
-    def test_a_range_update_to_a_new_major_needs_the_human(self):
+    def test_a_range_update_to_a_new_major_passes_unattended(self):
         verdict = self.decide_195(
             message=PR195_RANGE.replace("dependency-version: 0.13.10", "dependency-version: 1.0.0"),
             head=self.pyproject("uv_build>=1.0.0,<2.0.0"),
         )
-        self.assertFalse(verdict.ok)
-        self.assertIn("uv-build: major update to 1.0.0", verdict.message)
+        self.assertTrue(verdict.ok, verdict.message)
 
     def test_an_unreadable_old_or_new_version_needs_the_human(self):
         unreadable = self.pyproject("uv_build~=0.13.9")
@@ -604,14 +616,13 @@ class RangeUpdateTest(unittest.TestCase):
                 self.assertFalse(verdict.ok)
                 self.assertIn("uv-build: unknown update type none", verdict.message)
 
-    def test_a_playwright_range_update_needs_the_human(self):
+    def test_a_playwright_range_update_passes_unattended(self):
         verdict = self.decide_195(
             message=PR195_RANGE.replace("name: uv-build", "name: playwright"),
             base=self.pyproject("playwright>=0.13.9,<0.14.0"),
             head=self.pyproject("playwright>=0.13.10,<0.14.0"),
         )
-        self.assertFalse(verdict.ok)
-        self.assertIn("Playwright image", verdict.message)
+        self.assertTrue(verdict.ok, verdict.message)
 
     def test_minor_and_patch_ranges(self):
         for old, new, version in [
@@ -687,7 +698,7 @@ class IndirectUpdateTest(unittest.TestCase):
         lockfiles = {path: (self.lock(before), self.lock(after))}
         return lockfile_update_type("minimatch", version, "npm_and_yarn", lockfiles)
 
-    def test_an_indirect_major_needs_the_human(self):
+    def test_an_indirect_major_passes_unattended(self):
         verdict = self.decide_222(
             lockfiles={
                 PR222_LOCK: (
@@ -696,8 +707,7 @@ class IndirectUpdateTest(unittest.TestCase):
                 )
             }
         )
-        self.assertFalse(verdict.ok)
-        self.assertIn("minimatch: major update to 11.0.10", verdict.message)
+        self.assertTrue(verdict.ok, verdict.message)
 
     def edited(self, text, key, **fields):
         """`text` with these fields set on one `packages` entry (None removes the field)."""
@@ -887,7 +897,9 @@ class TerraformTest(unittest.TestCase):
         self.assertTrue(verdict.ok, verdict.message)
         self.assertIn("infra/gcp/versions.tf", verdict.message)
 
-    def test_a_terraform_provider_major_needs_the_owner(self):
+    def test_a_terraform_provider_major_passes_unattended(self):
+        # CHB-262: the merge only changes the pins; Google Cloud changes after the human approves
+        # the "Infra apply" run (ADR-48ca).
         message = PR134_TERRAFORM.replace("semver-minor", "semver-major")
         verdict = decide(
             evidence(
@@ -896,7 +908,7 @@ class TerraformTest(unittest.TestCase):
                 commits=[dependabot_commit(message=message)],
             )
         )
-        self.assertFalse(verdict.ok)
+        self.assertTrue(verdict.ok, verdict.message)
 
     def test_an_agent_edit_of_a_terraform_pin_needs_the_owner_on_the_head_commit(self):
         agent = "chb-factory-agent[bot]"

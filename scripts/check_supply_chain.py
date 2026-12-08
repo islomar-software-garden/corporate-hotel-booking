@@ -476,6 +476,14 @@ def lockfile_update_type(name: str, version: str, ecosystem: str, lockfiles: Man
     return "major" if any(old[0] != target[0] for old in left) else "minor"
 
 
+# A Playwright update without its image fails `e2e` (scripts/check_playwright_image.py).
+SAFE_UPDATE_TYPES = (
+    "version-update:semver-major",
+    "version-update:semver-minor",
+    "version-update:semver-patch",
+)
+
+
 def update_risks(
     dependencies: list[dict[str, str]] | None,
     ecosystem: str,
@@ -485,8 +493,10 @@ def update_risks(
     """Reasons an update needs a human. An empty list means safe.
 
     Same rules as the `decide` step of .github/workflows/dependabot-auto-merge.yml: safe are
-    patch and minor updates, 0.x included (human decision 2026-11-19, CHB-206), and
-    GitHub Actions bumps without an update type. That step reads the update type from
+    major, minor and patch updates, 0.x and Playwright included (human decisions 2026-11-19,
+    CHB-206, and 2026-12-08, CHB-262: the checks decide), and GitHub Actions bumps without an
+    update type. An unknown type needs a human: range_update_type and lockfile_update_type also
+    answer None for another package that moves, an install script or a file outside the registry. That step reads the update type from
     `dependabot/fetch-metadata`, which also has one for a version range and a transitive
     dependency. This function works it out from the manifests (range_update_type) or, for
     a transitive dependency, from the lockfiles (lockfile_update_type).
@@ -504,11 +514,7 @@ def update_risks(
             else:
                 found = range_update_type(name, version, manifests or {})
             update_type = f"version-update:semver-{found}" if found else ""
-        if "playwright" in name:
-            reasons.append(f"{name}: the Playwright image in deploy.yml must move in the same PR")
-        elif update_type == "version-update:semver-major":
-            reasons.append(f"{name}: major update to {version}")
-        elif update_type in ("version-update:semver-minor", "version-update:semver-patch") or (
+        if update_type in SAFE_UPDATE_TYPES or (
             not update_type and ecosystem == "github_actions"
         ):
             continue
