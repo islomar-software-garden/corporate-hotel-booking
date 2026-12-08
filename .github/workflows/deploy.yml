@@ -226,3 +226,46 @@ jobs:
           SMOKE_RESULT: ${{ needs.smoke.result }}
           GCP_PROJECT: ${{ vars.GCP_PROJECT }}
         run: python3 -I scripts/deploy_event.py
+
+  # CHB-25: a passive OWASP ZAP baseline scan of production after the smoke tests pass. It only reads
+  # the public app (no attack requests, no credentials) and never blocks or rolls back the deploy:
+  # nothing needs it, so a red scan shows in the run and nowhere else. .zap/rules.tsv lists the alerts
+  # allowed, each with a reason; scripts/zap_alerts.py fails the job on any other alert.
+  zap:
+    needs: [gate, smoke]
+    if: needs.gate.result == 'success' && needs.smoke.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # ghcr.io/zaproxy/zaproxy:stable, pinned by digest (2026-11-29). Dependabot does not update it.
+      ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:stable@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Passive ZAP baseline scan of production
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          # ZAP runs as its own user in the container: the output folder must be writable by it.
+          mkdir -p "$RUNNER_TEMP/zap" && chmod 777 "$RUNNER_TEMP/zap"
+          cp .zap/rules.tsv "$RUNNER_TEMP/zap/rules.tsv"
+          # -I: a WARN does not fail here; zap_alerts.py decides. Exit 1 (a FAIL rule) and 3 (ZAP
+          # failed) also leave the verdict to the next step, which fails without a report.
+          docker run --rm -v "$RUNNER_TEMP/zap:/zap/wrk:rw" "$ZAP_IMAGE" \
+            zap-baseline.py -t "$APP_URL" -c rules.tsv -J report.json -r report.html -I -s || echo "ZAP exited $?"
+      - name: Alerts against .zap/rules.tsv
+        run: python3 -I scripts/zap_alerts.py "$RUNNER_TEMP/zap/report.json" .zap/rules.tsv --summary "$GITHUB_STEP_SUMMARY"
+      - name: Keep the report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zap-baseline-report
+          path: |
+            ${{ runner.temp }}/zap/report.html
+            ${{ runner.temp }}/zap/report.json
+          retention-days: 14
+          if-no-files-found: warn
