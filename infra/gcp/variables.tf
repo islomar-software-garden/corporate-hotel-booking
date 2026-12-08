@@ -69,6 +69,12 @@ variable "planner_event_name" {
   default     = "pull_request"
 }
 
+variable "planner_environment" {
+  description = "The only GitHub environment the planner trusts. guards.tf requires terraform-plan (CHB-175)."
+  type        = string
+  default     = "terraform-plan"
+}
+
 variable "planner_pool_id" {
   description = "Pool of the planner provider. guards.tf requires a pool other than the deployer's."
   type        = string
