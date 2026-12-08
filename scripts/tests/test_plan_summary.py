@@ -208,7 +208,7 @@ class PlainWordsTest(unittest.TestCase):
 
     def test_every_resource_type_in_infra_gcp_has_a_description(self):
         types = set()
-        for path in (ROOT / "infra" / "gcp").glob("*.tf"):
+        for path in (ROOT / "infra" / "gcp").rglob("*.tf"):
             types |= set(re.findall(r'^resource "([a-z0-9_]+)"', path.read_text(encoding="utf-8"), re.M))
         self.assertTrue(types)
         self.assertEqual(sorted(types - set(RESOURCE_DESCRIPTIONS)), [])

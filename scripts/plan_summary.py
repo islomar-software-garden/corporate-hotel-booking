@@ -152,7 +152,7 @@ def plain_summary(actions: Counter[str]) -> list[str]:
             "",
             f"**Warning: {things(lost)} would be deleted. {holds}** "
             "A delete is almost always a branch that is behind `main`. Read the rows in bold before merging. "
-            "`make infra-plan` stops on a delete and names the `ALLOW_DESTROY=...` value to add.",
+            f"`make -C {REPO} infra-plan` stops on a delete and names the `ALLOW_DESTROY=...` value to add.",
         ]
     return lines
 
