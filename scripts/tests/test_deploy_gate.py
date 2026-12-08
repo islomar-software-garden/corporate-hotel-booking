@@ -100,12 +100,12 @@ class CheckTest(unittest.TestCase):
         self.applied = self.repo.commit("infra/gcp/main.tf", "v1")
         self.runs: list[str] = []
 
-    def check(self, sha: str, applied: str | None) -> tuple[bool, str]:
+    def check(self, sha: str, applied: str | None, deployed: str | None = None) -> tuple[bool, str]:
         def run_url(commit: str) -> str:
             self.runs.append(commit)
             return f"https://example.test/runs/{commit[:7]}"
 
-        return deploy_gate.check(str(self.repo.dir), sha, applied, run_url)
+        return deploy_gate.check(str(self.repo.dir), sha, applied, run_url, deployed)
 
     def test_equal_trees_deploy(self):
         app = self.repo.commit("backend/app.py", "code")
@@ -144,6 +144,21 @@ class CheckTest(unittest.TestCase):
         self.assertIn("older", message)
         self.assertEqual(self.runs, [])
 
+    def test_a_commit_older_than_the_deployed_one_never_rolls_production_back(self):
+        # After an apply, the head H deploys; the late CI run of an older G must not replace it.
+        older = self.repo.commit("backend/app.py", "g")
+        head = self.repo.commit("backend/app.py", "h")
+        ok, message = self.check(older, self.applied, deployed=head)
+        self.assertFalse(ok)
+        self.assertIn(f"older than {head[:7]}", message)
+        self.assertIn("production", message)
+
+    def test_the_deployed_commit_or_a_newer_one_deploys(self):
+        head = self.repo.commit("backend/app.py", "h")
+        self.assertTrue(self.check(head, self.applied, deployed=head)[0])
+        newer = self.repo.commit("backend/app.py", "i")
+        self.assertTrue(self.check(newer, self.applied, deployed=head)[0])
+
     def test_a_reverted_infra_change_deploys(self):
         self.repo.commit("infra/gcp/main.tf", "v2")
         back = self.repo.commit("infra/gcp/main.tf", "v1")
@@ -179,6 +194,56 @@ class TargetTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
+    def test_check_reads_the_latest_successful_apply_and_production_deployment(self):
+        repo = Repository(self)
+        applied = repo.commit("infra/gcp/main.tf", "v1")
+        older = repo.commit("backend/app.py", "g")
+        head = repo.commit("backend/app.py", "h")
+        answers = {
+            "repos/o/r/deployments?environment=infra-apply&per_page=100": [{"id": 1, "sha": applied, "created_at": "t"}],
+            "repos/o/r/deployments?environment=production&per_page=100": [{"id": 2, "sha": head, "created_at": "t"}],
+            "repos/o/r/deployments/1/statuses?per_page=100": [{"id": 10, "state": "success"}],
+            "repos/o/r/deployments/2/statuses?per_page=100": [{"id": 20, "state": "success"}],
+        }
+        self.assertEqual(deploy_gate.run_check(str(repo.dir), "o/r", head, answers.__getitem__)[0], 0)
+        code, output = deploy_gate.run_check(str(repo.dir), "o/r", older, answers.__getitem__)
+        self.assertEqual(code, 1)
+        self.assertIn("older than", output)
+
+    def test_a_failed_run_lookup_still_names_the_missing_apply(self):
+        repo = Repository(self)
+        applied = repo.commit("infra/gcp/main.tf", "v1")
+        infra = repo.commit("infra/gcp/main.tf", "v2")
+
+        def gh(path: str):
+            if "/actions/" in path:
+                raise subprocess.CalledProcessError(1, ["gh", "api", path], stderr="HTTP 403")
+            if "statuses" in path:
+                return [{"id": 10, "state": "success"}]
+            return [{"id": 1, "sha": applied, "created_at": "t"}] if "infra-apply" in path else []
+
+        code, output = deploy_gate.run_check(str(repo.dir), "o/r", infra, gh)
+        self.assertEqual(code, 1)
+        self.assertIn(infra[:7], output)
+        self.assertIn("Actions tab", output)
+
+    def test_target_after_an_apply_asks_ci_of_the_head_of_main_on_a_push(self):
+        repo = Repository(self)
+        head = repo.commit("backend/app.py", "h")
+        asked = []
+
+        def gh(count: int):
+            def answer(path: str):
+                asked.append(path)
+                return {"total_count": count}
+
+            return answer
+
+        sha, _ = deploy_gate.run_target(str(repo.dir), "o/r", INFRA_APPLY, "infra", "main", gh(1))
+        self.assertEqual(sha, head)
+        self.assertEqual(asked, [f"repos/o/r/actions/workflows/ci.yml/runs?head_sha={head}&event=push&status=success&per_page=1"])
+        self.assertIsNone(deploy_gate.run_target(str(repo.dir), "o/r", INFRA_APPLY, "infra", "main", gh(0))[0])
+
     def test_check_exits_1_with_the_message_when_the_gate_refuses(self):
         repo = Repository(self)
         repo.commit("infra/gcp/main.tf", "v1")
@@ -238,7 +303,10 @@ class DeployWorkflowTest(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertNotIn("workflow_run.head_sha", body)
                 self.assertIn("needs.gate.outputs.sha != ''", body)
-        self.assertNotIn("workflow_run.head_sha }}", self.text.split("\njobs:\n", 1)[0].split("run-name:", 1)[1].split("\n", 1)[1])
+        # Above `jobs:`, only the run name may name the triggering commit: the image tags live in the jobs.
+        header = self.text.split("\njobs:\n", 1)[0]
+        below_run_name = header.split("run-name:", 1)[1].split("\n", 1)[1]
+        self.assertNotIn("workflow_run.head_sha", below_run_name)
 
 
 if __name__ == "__main__":

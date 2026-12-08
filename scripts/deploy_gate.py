@@ -4,16 +4,19 @@
 `.github/workflows/deploy.yml` runs this from main's copy, in its `gate` job, which holds no
 credentials. Subcommands:
 
-    target --trigger-path P --trigger-sha S --main-ref REF --repo OWNER/NAME --repo-dir DIR
+    target --trigger-path P --trigger-sha S --main-ref REF --repo OWNER/NAME [--repo-dir DIR]
         print `sha=<commit>` for $GITHUB_OUTPUT: the commit to deploy, or `sha=` for none.
         After CI on a push: that CI run's commit. After a successful "Infra apply": the head of
         main, when CI passed on it; otherwise none, because that commit's own CI run deploys it.
-    check --sha S --repo OWNER/NAME --repo-dir DIR
+    check --sha S --repo OWNER/NAME [--repo-dir DIR]
         exit 0 when infra/gcp at S equals infra/gcp at the commit of the latest successful
-        `infra-apply` deployment; else exit 1 and name the missing apply.
+        `infra-apply` deployment, and S is not older than the commit in production; else exit 1
+        and name the missing apply.
 
 `main` is one line of commits. A commit with no infra change carries the app code of the commits
-before it, so it also waits for an earlier infra change that is not applied yet.
+before it, so it also waits for an earlier infra change that is not applied yet. One deploy runs at
+a time, in trigger order: after an apply deploys the head of main, a late CI run of an older commit
+would roll production back, so a commit older than the one in production never deploys.
 The script has no import outside the standard library: the workflow copies it alone from main.
 """
 
@@ -29,6 +32,7 @@ from typing import Any
 CI_PATH = ".github/workflows/ci.yml"
 INFRA_APPLY_PATH = ".github/workflows/infra-apply.yml"
 ENVIRONMENT = "infra-apply"
+PRODUCTION = "production"
 INFRA = "infra/gcp"
 # Enough history to find the latest successful apply behind failed, waiting and superseded ones.
 MAX_DEPLOYMENTS = 100
@@ -78,8 +82,10 @@ def is_ancestor(repo_dir: str, older: str, newer: str) -> bool:
     return True
 
 
-def check(repo_dir: str, sha: str, applied: str | None, run_url: Callable[[str], str]) -> tuple[bool, str]:
-    """(deploy?, message). RUN_URL gives the "Infra apply" run of a commit."""
+def check(repo_dir: str, sha: str, applied: str | None, run_url: Callable[[str], str], deployed: str | None = None) -> tuple[bool, str]:
+    """(deploy?, message). RUN_URL gives the "Infra apply" run of a commit; DEPLOYED is the commit in production."""
+    if deployed and deployed != sha and is_ancestor(repo_dir, sha, deployed):
+        return False, f"{short(sha)} is older than {short(deployed)}, which is already in production: not deployed, so production does not roll back."
     if applied is None:
         return False, (
             f"No successful infra-apply deployment yet, so nothing shows whether {INFRA} of {short(sha)} is live. "
@@ -112,16 +118,25 @@ def target(trigger_path: str, trigger_sha: str, main_sha: str, ci_succeeded: Cal
     return None, f"Unexpected trigger {trigger_path}: nothing deployed."
 
 
+def latest_successful(gh: Gh, repo: str, environment: str) -> str | None:
+    deployments = gh(f"repos/{repo}/deployments?environment={environment}&per_page={MAX_DEPLOYMENTS}")
+    return latest_applied(deployments, lambda ident: gh(f"repos/{repo}/deployments/{ident}/statuses?per_page=100"))
+
+
 def run_check(repo_dir: str, repo: str, sha: str, gh: Gh = gh_api) -> tuple[int, str]:
-    deployments = gh(f"repos/{repo}/deployments?environment={ENVIRONMENT}&per_page={MAX_DEPLOYMENTS}")
-    applied = latest_applied(deployments, lambda ident: gh(f"repos/{repo}/deployments/{ident}/statuses?per_page=100"))
+    applied = latest_successful(gh, repo, ENVIRONMENT)
+    deployed = latest_successful(gh, repo, PRODUCTION)
 
     def run_url(commit: str) -> str:
-        runs = gh(f"repos/{repo}/actions/workflows/infra-apply.yml/runs?head_sha={commit}&per_page=1")
+        fallback = 'find its "Infra apply" run in the Actions tab, or apply it locally (infra/README.md)'
+        try:
+            runs = gh(f"repos/{repo}/actions/workflows/infra-apply.yml/runs?head_sha={commit}&per_page=1")
+        except subprocess.CalledProcessError:
+            return fallback
         found = runs.get("workflow_runs") or []
-        return found[0]["html_url"] if found else "no run found, so push the commit again or apply it locally (infra/README.md)"
+        return found[0]["html_url"] if found else fallback
 
-    ok, message = check(repo_dir, sha, applied, run_url)
+    ok, message = check(repo_dir, sha, applied, run_url, deployed)
     return (0 if ok else 1), message
 
 
