@@ -140,13 +140,13 @@ class PlainWordsTest(unittest.TestCase):
         self.assertIn(
             "| `google_iam_workload_identity_pool_provider.github_pr` | update | "
             "The rule that decides which GitHub workflows may log in to Google Cloud. "
-            "Edited in place: it keeps working while it changes. |",
+            "Edited in place: it is not deleted, but what it does may change at once. |",
             text,
         )
 
     def test_each_row_says_what_the_resource_is_and_what_happens_to_it(self):
         self.assertIn("A robot account that a workflow or the app acts as. Created new. |", self.text)
-        self.assertIn("A running app (a Cloud Run service). Edited in place", self.text)
+        self.assertIn("A running app (a Cloud Run service). Edited in place: it is not deleted", self.text)
 
     def test_a_delete_and_a_replace_are_in_bold(self):
         self.assertIn("**Deleted.**", self.text)
@@ -185,6 +185,7 @@ class PlainWordsTest(unittest.TestCase):
         self.assertIn("would edit 1 existing thing in Google Cloud.", text)
         self.assertIn("1 thing has an action this comment cannot explain", text)
         self.assertNotIn("Nothing is created or deleted", text)
+        self.assertIn("| `a.b` | forget | No plain-words description yet for `a`. Terraform action `forget`. |", text)
 
     def test_a_plan_without_a_destroy_has_no_warning(self):
         text = summarize({"resource_changes": [change("google_service_account.a", "create")]}, sha="s", run_url="u")

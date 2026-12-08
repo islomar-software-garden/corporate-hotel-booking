@@ -35,7 +35,7 @@ MARKER = "<!-- chb-terraform-plan -->"
 MAX_LISTED = 100
 MAX_ERROR_LINE = 400
 LISTED_ACTIONS = ("create", "update", "delete", "replace")
-ADDRESS_FORBIDDEN = re.compile(r'[^A-Za-z0-9_.\[\]"/:@=-]')
+CELL_FORBIDDEN = re.compile(r'[^A-Za-z0-9_.\[\]"/:@=-]')
 ERROR_LINE = re.compile(r"^[│╷╵\s]*(Error: .*)$")
 REPO = "~/workspace/corporate-hotel-booking"
 APPLY_STEPS = f"`make -C {REPO} infra-plan`, then `make -C {REPO} infra-apply`"
@@ -66,7 +66,7 @@ RESOURCE_DESCRIPTIONS = {
 }
 ACTION_MEANINGS = {
     "create": "Created new.",
-    "update": "Edited in place: it keeps working while it changes.",
+    "update": "Edited in place: it is not deleted, but what it does may change at once.",
     "delete": "**Deleted.** What it holds or allows is gone.",
     "replace": "**Deleted, then created again.** It is missing for a moment, and what it held is lost.",
 }
@@ -88,7 +88,7 @@ def action_of(actions: list[str]) -> str:
 
 
 def clean_cell(address: str) -> str:
-    return ADDRESS_FORBIDDEN.sub("?", address)
+    return CELL_FORBIDDEN.sub("?", address)
 
 
 def changes(plan: dict[str, Any]) -> list[tuple[str, str, str]]:
