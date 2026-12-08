@@ -1,5 +1,15 @@
 {
   "autoMemoryEnabled": false,
+  "enabledPlugins": {
+    "story-mapping@story-mapping": false,
+    "open-code-review@open-code-review": false,
+    "code-review@anthropic-plugin-directory": false
+  },
+  "skillOverrides": {
+    "anatomy": "off",
+    "commit-and-push": "off",
+    "security-audit": "off"
+  },
   "hooks": {
     "SessionStart": [
       {
