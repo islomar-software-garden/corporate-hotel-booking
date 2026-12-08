@@ -88,6 +88,18 @@ class ZapAlertsTest(unittest.TestCase):
         self.assertTrue(rules)
         self.assertTrue(all(action in {"IGNORE", "WARN", "FAIL"} for action, _ in rules.values()))
 
+    def test_an_unknown_action_info_or_a_default_line_is_refused_with_its_line(self):
+        for text in ("# c\n10015\tMAYBE\t(Cache)\tr\n", "# c\n10015\tINFO\t(Cache)\tr\n", "# c\n*\tWARN\t(all)\tr\n"):
+            with self.subTest(text=text):
+                self.rules.write_text(text, encoding="utf-8")
+                code, _, err = self.judge(report())
+                self.assertEqual(code, 1)
+                self.assertIn("line 2", err)
+
+    def test_an_out_of_scope_line_is_accepted_and_judges_nothing(self):
+        self.rules.write_text("*\tOUTOFSCOPE\t.*\\.js\n10015\tWARN\t(Cache)\treviewed\n", encoding="utf-8")
+        self.assertEqual(self.judge(report(alert("10015", "Cache")))[0], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

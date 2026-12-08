@@ -18,7 +18,8 @@ import sys
 from pathlib import Path
 
 ALLOWED = {"IGNORE", "WARN"}
-ACTIONS = ALLOWED | {"FAIL", "INFO", "OUTOFSCOPE"}
+# INFO is left out on purpose: this script could not tell an INFO rule from a missing one.
+ACTIONS = ALLOWED | {"FAIL", "OUTOFSCOPE"}
 
 
 class RulesError(ValueError):
@@ -37,6 +38,9 @@ def read_rules(text: str) -> dict[str, tuple[str, str]]:
             raise RulesError(f"line {number}: unknown action {action!r} for rule {rule}")
         if action == "OUTOFSCOPE":
             continue
+        if rule == "*":
+            # ZAP would apply it to every rule; this script judges rule by rule and would disagree.
+            raise RulesError(f"line {number}: a default line (*) is only allowed with OUTOFSCOPE")
         reason = fields[3].strip() if len(fields) > 3 else ""
         if action in ALLOWED and not reason:
             raise RulesError(f"line {number}: rule {rule} is {action} without a reason (fourth column)")
