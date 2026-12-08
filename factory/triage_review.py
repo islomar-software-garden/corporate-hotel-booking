@@ -442,6 +442,7 @@ def post_triage(gh: Gh, repo: str, pr: str, sha: str, found: Sequence[Finding], 
     body = gh(["pr", "view", pr, "--repo", repo, "--json", "body", "--jq", ".body"])
     with tempfile.TemporaryDirectory() as tmp:
         body_file = Path(tmp) / "pr-body.md"
+        # Linked here, whatever `gh` is passed in; as-agent links again and the rewrite is idempotent.
         body_file.write_text(jira_links.linkify(replace_caveats(body, caveats_section(sha, found, decisions))))
         gh(["pr", "edit", pr, "--repo", repo, "--body-file", str(body_file)])
         comment_file = Path(tmp) / "triage-comment.md"

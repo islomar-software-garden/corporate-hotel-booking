@@ -13,13 +13,22 @@ import re
 BROWSE = "https://islomar.atlassian.net/browse/"
 KEY = re.compile(r"(?<![\w/\[-])CHB-(\d+)(?![\w\]-])")
 # Kept as they are: a code span, a Markdown link, an HTML comment, a tag, a URL.
-SKIP = re.compile(r"(`[^`\n]*`|\[[^\]\n]*\]\([^)\n]*\)|<!--.*?-->|<[^>\n]*>|https?://\S+)")
+# A code span opens and closes with backtick runs of the same length.
+SKIP = re.compile(r"(`+)[^\n]*?(?<!`)\1(?!`)|\[[^\]\n]*\]\([^)\n]*\)|<!--.*?-->|</?[A-Za-z][^>\n]*>|https?://\S+")
 FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 
 
 def _link(match: re.Match[str]) -> str:
     key = f"CHB-{match.group(1)}"
     return f"[{key}]({BROWSE}{key})"
+
+
+def _link_line(line: str) -> str:
+    parts, pos = [], 0
+    for kept in SKIP.finditer(line):
+        parts += [KEY.sub(_link, line[pos : kept.start()]), kept.group(0)]
+        pos = kept.end()
+    return "".join([*parts, KEY.sub(_link, line[pos:])])
 
 
 def linkify(text: str) -> str:
@@ -37,8 +46,5 @@ def linkify(text: str) -> str:
             fence = opener.group(1)
             out.append(line)
             continue
-        parts = SKIP.split(line)
-        for i in range(0, len(parts), 2):
-            parts[i] = KEY.sub(_link, parts[i])
-        out.append("".join(parts))
+        out.append(_link_line(line))
     return "\n".join(out)

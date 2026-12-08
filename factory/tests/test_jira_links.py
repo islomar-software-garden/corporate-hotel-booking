@@ -14,9 +14,11 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "factory"))
+sys.path.insert(0, str(ROOT / "factory" / "review"))
 
 import as_agent
 import jira_links
+import triage_review as tr
 from jira_links import linkify
 
 LINK = "[CHB-7](https://islomar.atlassian.net/browse/CHB-7)"
@@ -55,6 +57,13 @@ class LinkifyTest(unittest.TestCase):
 
     def test_a_longer_fence_closes_only_on_a_run_as_long(self) -> None:
         self.assertEqual(linkify("````\n```\nCHB-7\n````\nCHB-7"), f"````\n```\nCHB-7\n````\n{LINK}")
+
+    def test_a_double_backtick_span_is_skipped(self) -> None:
+        self.assertEqual(linkify("``x CHB-7 `` and CHB-7"), f"``x CHB-7 `` and {LINK}")
+
+    def test_angle_brackets_in_prose_are_not_a_tag(self) -> None:
+        self.assertEqual(linkify("a < b, see CHB-7, c > d"), f"a < b, see {LINK}, c > d")
+        self.assertEqual(linkify("<b>CHB-7</b>"), f"<b>{LINK}</b>")
 
     def test_running_twice_changes_nothing(self) -> None:
         once = linkify("See CHB-7, `CHB-8`.")
@@ -174,9 +183,6 @@ class TriageReviewTest(unittest.TestCase):
     """triage-review links keys in the comment and the PR body it writes."""
 
     def test_the_comment_and_the_body_carry_links(self) -> None:
-        sys.path.insert(0, str(ROOT / "factory" / "review"))
-        import triage_review as tr
-
         sha = "a" * 40
         finding = tr.Finding(1, "cleanup", "Tests", "x.py:1", "Same as CHB-7.")
         decision = tr.Decision(1, "discard", "tracked in CHB-7")
