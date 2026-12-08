@@ -282,13 +282,6 @@ class InstallationTokenTest(unittest.TestCase):
         self.assertEqual(self._token(api), "ghs_y")
         self.assertEqual([path for _, path, _ in api.calls], [f"/repos/{self.NEW}/installation", "/app/installations/9/access_tokens"])
 
-    def test_the_personal_name_is_never_queried(self) -> None:
-        api = _api({f"/repos/{self.NEW}/installation": _http_error(404)})
-
-        with self.assertRaises(as_agent.NoInstallationError):
-            self._token(api)
-        self.assertEqual([path for _, path, _ in api.calls], [f"/repos/{self.NEW}/installation"])
-
     def test_the_token_is_scoped_by_repository_id_so_a_rename_does_not_break_it(self) -> None:
         api = _api({f"/repos/{self.NEW}/installation": {"id": 9}, "/app/installations/9/access_tokens": {"token": "ghs_y"}})
 
@@ -303,11 +296,12 @@ class InstallationTokenTest(unittest.TestCase):
             self._token(api)
         self.assertEqual(len(api.calls), 1)
 
-    def test_no_installation_names_the_repository(self) -> None:
+    def test_a_404_on_the_repository_raises_no_installation_and_tries_nothing_else(self) -> None:
         api = _api({f"/repos/{self.NEW}/installation": _http_error(404)})
 
         with self.assertRaisesRegex(as_agent.NoInstallationError, "islomar-software-garden/corporate-hotel-booking"):
             self._token(api)
+        self.assertEqual([path for _, path, _ in api.calls], [f"/repos/{self.NEW}/installation"])
 
     def test_main_stops_with_guidance_when_no_installation_answers(self) -> None:
         error = as_agent.NoInstallationError("the App chb-factory-agent is not installed on a")
