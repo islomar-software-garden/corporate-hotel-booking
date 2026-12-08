@@ -7,8 +7,8 @@ Example: factory/bin/as-agent gh pr create --fill
 The App's private key is read at run time from the 1Password vault chb-factory, with the
 service account token from the GNOME keyring (op_service_account.py), and never written to
 the repository. The service account token goes only to that `op` call, never to the
-command. Without the token the script exits 3 and runs nothing. When the App is installed on no name in
-REPOSITORY_CANDIDATES (for example mid-transfer, CHB-204), it exits 4 and runs nothing. The script mints a one-hour installation token scoped to this repository,
+command. Without the token the script exits 3 and runs nothing. When the App is not installed on
+REPOSITORY, it exits 4 and runs nothing. The script mints a one-hour installation token scoped to this repository,
 then runs the command with:
 - GH_TOKEN set, so `gh` acts as the App;
 - git author and committer set to the App's bot user;
@@ -60,12 +60,9 @@ CLIENT_ID = "Iv23li3OLZUlWY7ZMLdr"
 APP_SLUG = "chb-factory-agent"
 # The repository moved to the organization on 2026-12-01 (CHB-221) and was renamed on 2026-12-06 (CHB-243).
 REPOSITORY = "islomar-software-garden/corporate-hotel-booking"
-OLD_REPOSITORY_NAME = "corporate-hotel-booking-software-factory"
 # Its numeric ID survives a rename and a transfer. The token is scoped by it, not by name (CHB-242).
 # Check it with `gh api repositories/1447565814 --jq .full_name`: it prints REPOSITORY.
 REPOSITORY_ID = 1447565814
-# The App installation is looked up under each name in turn (CHB-218). CHB-223 drops the personal name.
-REPOSITORY_CANDIDATES = (REPOSITORY, f"islomar/{OLD_REPOSITORY_NAME}")
 KEY_COMMAND = f"op document get chb-factory-agent.2026-11-06.private-key --vault {op_service_account.VAULT}"
 KEY_TIMEOUT_SECONDS = 60
 EXIT_NO_KEY = 3
@@ -182,27 +179,25 @@ def read_private_key_with_override(
 
 
 class NoInstallationError(Exception):
-    """The App is installed on none of REPOSITORY_CANDIDATES."""
+    """The App is not installed on REPOSITORY."""
 
 
 def installation_token(client_id: str, private_key: bytes, api: Callable[..., Any] = _api) -> str:
-    """A token for the first name in REPOSITORY_CANDIDATES whose installation answers. Only a 404 tries the next name."""
+    """A token for the App's installation on REPOSITORY. A 404 means the App is not installed there."""
     app_jwt = _sign(jwt_signing_input(client_id, int(time.time())), private_key)
-    for repository in REPOSITORY_CANDIDATES:
-        try:
-            installation = api("GET", f"/repos/{repository}/installation", f"Bearer {app_jwt}")
-        except urllib.error.HTTPError as error:
-            if error.code == 404:
-                continue
-            raise
-        token = api(
-            "POST",
-            f"/app/installations/{installation['id']}/access_tokens",
-            f"Bearer {app_jwt}",
-            {"repository_ids": [REPOSITORY_ID]},
-        )
-        return str(token["token"])
-    raise NoInstallationError(f"the App {APP_SLUG} is not installed on {' or '.join(REPOSITORY_CANDIDATES)}")
+    try:
+        installation = api("GET", f"/repos/{REPOSITORY}/installation", f"Bearer {app_jwt}")
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            raise NoInstallationError(f"the App {APP_SLUG} is not installed on {REPOSITORY}") from error
+        raise
+    token = api(
+        "POST",
+        f"/app/installations/{installation['id']}/access_tokens",
+        f"Bearer {app_jwt}",
+        {"repository_ids": [REPOSITORY_ID]},
+    )
+    return str(token["token"])
 
 
 def _is_pr_create(argv: list[str]) -> bool:

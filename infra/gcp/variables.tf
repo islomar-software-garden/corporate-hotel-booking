@@ -13,11 +13,6 @@ variable "region" {
   default = "europe-west1"
 }
 
-variable "github_repository" {
-  type    = string
-  default = "islomar/corporate-hotel-booking-software-factory"
-}
-
 # The numeric ID of the repository. Google says *_id claims are unique and cannot be reused; that a transfer keeps it is
 # expected but not stated by GitHub, and CHB-221 checks it after the transfer (CHB-220).
 # Google trusts it in both workload identity conditions. Read it with `gh api repos/<owner>/<repo> --jq .id`.

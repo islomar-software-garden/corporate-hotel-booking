@@ -62,7 +62,6 @@ override_resource {
 override_resource { target = google_project_iam_member.deployer_run_developer }
 override_resource { target = google_artifact_registry_repository_iam_member.deployer_writer }
 override_resource { target = google_service_account_iam_member.deployer_acts_as_runtime }
-override_resource { target = google_service_account_iam_member.github_main_impersonates_deployer }
 override_resource { target = google_billing_budget.monthly }
 override_resource { target = google_cloud_run_v2_service.chb }
 
@@ -74,7 +73,7 @@ run "all_guards_pass" {
   command = plan
 
   # CHB-220: both conditions and the new bindings name the repository ID, which a transfer is expected to keep (CHB-221 checks it).
-  # The old name bindings stay until CHB-204 removes them.
+  # CHB-223 removed the name bindings.
   assert {
     condition     = google_iam_workload_identity_pool_provider.github.attribute_condition == "assertion.repository_id=='1447565814' && assertion.ref=='refs/heads/main'"
     error_message = "The deployer's condition must trust the repository ID and main only."
@@ -145,7 +144,7 @@ run "repository_name_in_place_of_the_id_fails_the_plan" {
 
   # A name can be reused after a transfer or a rename; the numeric ID cannot (CHB-220).
   variables {
-    github_repository_id = "islomar/corporate-hotel-booking-software-factory"
+    github_repository_id = "islomar-software-garden/corporate-hotel-booking"
   }
 
   expect_failures = [var.github_repository_id]

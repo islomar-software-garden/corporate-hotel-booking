@@ -48,9 +48,8 @@ IN_FILE = {
     "factory/pr_updates.py": (r"\bowner, name = repo",),
     # The GraphQL variable of the repository owner.
     "factory/stuck_prs.py": (r"owner=\{account\}",),
-    # The OWNER environment variable of the supply-chain workflow, read by tests and the CHB-204 dry run.
+    # The OWNER environment variable of the supply-chain workflow, read by tests.
     "scripts/tests/test_workflow_guards.py": (r"\bOWNER:",),
-    "docs/plans/CHB-204/dry-run.sh": (r"'OWNER: ",),
     # The GitHub provider argument that names the account it targets (CHB-221).
     "infra/github/provider.tf": (r"^\s*owner = ",),
     # The acli command name.
