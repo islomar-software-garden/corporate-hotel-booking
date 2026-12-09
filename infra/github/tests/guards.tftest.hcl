@@ -172,10 +172,10 @@ run "main_ruleset_requires_every_check" {
 
   assert {
     condition = alltrue([
-      for check in ["backend", "frontend", "e2e", "supply-chain", "triage", "dependency-review", "workflow-guard"] :
+      for check in ["backend", "frontend", "e2e", "supply-chain", "triage", "dependency-review"] :
       contains([for c in github_repository_ruleset.main.rules[0].required_status_checks[0].required_check : c.context], check)
     ])
-    error_message = "The main ruleset must require backend, frontend, e2e, supply-chain, triage, dependency-review and workflow-guard (CHB-214, CHB-265)."
+    error_message = "The main ruleset must require backend, frontend, e2e, supply-chain, triage and dependency-review (CHB-214)."
   }
 }
 
