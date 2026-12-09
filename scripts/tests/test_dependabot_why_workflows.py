@@ -6,15 +6,21 @@ reports a required check. The test reads the files as text: `python3 -I` has no 
 """
 
 import re
-import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
-sys.path.insert(0, str(ROOT / "scripts"))
+REPOSITORY_TF = ROOT / "infra" / "github" / "repository.tf"
 
-from dependabot_approved_merge import REQUIRED_CHECKS  # noqa: E402
+
+def required_checks() -> set[str]:
+    """The checks the `main` ruleset requires, from infra/github/repository.tf."""
+    match = re.search(r"^\s*required_checks\s*=\s*\[(.*)\]", REPOSITORY_TF.read_text(encoding="utf-8"), re.MULTILINE)
+    if not match:
+        raise AssertionError("no required_checks in infra/github/repository.tf")
+    return set(re.findall(r'"([^"]+)"', match[1]))
+
 
 
 def job_block(text: str, job: str) -> str:
@@ -60,15 +66,16 @@ class WorkflowRunTest(unittest.TestCase):
 
     def test_it_listens_to_every_workflow_with_a_required_check(self):
         listened = set(re.search(r"workflows: \[(.*)\]", self.text)[1].split(", "))
+        required = required_checks()
         reporting = set()
         for path in WORKFLOWS.glob("*.yml"):
             text = path.read_text(encoding="utf-8")
             jobs = set(re.findall(r"^  ([a-z0-9-]+):\n", text, re.MULTILINE)) | set(
                 re.findall(r"^    name: ([a-z0-9-]+)\s*$", text, re.MULTILINE)
             )
-            if jobs & set(REQUIRED_CHECKS) and "pull_request" in text:
+            if jobs & required and "pull_request" in text:
                 reporting.add(re.search(r"^name: (.+)$", text, re.MULTILINE)[1].strip())
-        self.assertTrue(reporting)
+        self.assertGreaterEqual(len(reporting), 4, reporting)
         self.assertLessEqual(reporting, listened)
 
     def test_both_workflows_share_one_concurrency_group_per_head(self):

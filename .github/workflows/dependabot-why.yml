@@ -14,7 +14,7 @@ on:
   # zizmor flags workflow_run as dangerous. This workflow runs no PR code and trusts only the
   # head SHA, which GitHub sets; the script checks the PR through the API.
   workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: [CI, Supply chain, Dependency review]
+    workflows: [CI, Supply chain, Dependency review, Triage]
     types: [completed]
 
 permissions: {}

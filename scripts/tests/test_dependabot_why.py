@@ -16,6 +16,7 @@ REPO = "org/repo"
 HEAD = "a" * 40
 HUMAN = "islomar"
 CODEOWNERS = "/.github/ @islomar\n/scripts/ @islomar\n/infra/**/versions.tf\n"
+REQUIRED = ("backend", "frontend", "e2e", "supply-chain", "triage", "dependency-review")
 REAL_CODEOWNERS = (Path(__file__).resolve().parents[2] / ".github" / "CODEOWNERS").read_text()
 
 
@@ -58,6 +59,9 @@ class FakeGh:
             return [self.comments]
         if path.startswith(f"repos/{REPO}/commits/{HEAD}/pulls"):
             return [[self.pr]]
+        if path == f"repos/{REPO}/rules/branches/main":
+            contexts = [{"context": name} for name in REQUIRED]
+            return [{"type": "pull_request"}, {"type": "required_status_checks", "parameters": {"required_status_checks": contexts}}]
         raise AssertionError(f"unexpected gh call: {args}")
 
 
@@ -151,13 +155,34 @@ class FailingCheckTest(unittest.TestCase):
         self.assertIn("- `e2e`: https://github.com/org/repo/runs/1", body)
         self.assertNotIn("lint-extra", body, "only required checks block the merge")
 
+    def test_the_required_checks_come_from_the_live_ruleset(self):
+        gh = FakeGh(runs=[{"name": "triage", "conclusion": "failure", "html_url": "u"}])
+        run(gh, classified=None)
+        self.assertIn("- `triage`: u", gh.writes[0][2])
+
+    def test_with_the_guard_a_failing_supply_chain_is_not_a_second_reason(self):
+        runs = [{"name": "supply-chain", "conclusion": "failure", "html_url": "s"}]
+        gh = FakeGh(runs=runs)
+        run(gh, why.Classified(["jsdom: unknown update type none"], False))
+        body = gh.writes[0][2]
+        self.assertIn("**Unknown update type.**", body)
+        self.assertNotIn("**Failing required check.**", body)
+
+    def test_with_the_guard_another_failing_check_still_counts(self):
+        runs = [{"name": "supply-chain", "conclusion": "failure", "html_url": "s"}, {"name": "e2e", "conclusion": "failure", "html_url": "e"}]
+        gh = FakeGh(runs=runs, labels=[why.NEEDS_HUMAN])
+        run(gh, classified=None)
+        body = gh.writes[0][2]
+        self.assertIn("- `e2e`: e", body)
+        self.assertNotIn("`supply-chain`:", body)
+
     def test_a_cancelled_run_replaced_by_a_success_does_not_count(self):
         runs = [{"name": "frontend", "conclusion": "cancelled"}, {"name": "frontend", "conclusion": "success"}]
-        self.assertEqual(why.failing_checks(runs), [])
-        self.assertEqual(why.failing_checks(runs[:1]), [("frontend", "")])
+        self.assertEqual(why.failing_checks(runs, REQUIRED), [])
+        self.assertEqual(why.failing_checks(runs[:1], REQUIRED), [("frontend", "")])
 
     def test_a_running_check_is_no_reason(self):
-        self.assertEqual(why.failing_checks([{"name": "e2e", "conclusion": None}]), [])
+        self.assertEqual(why.failing_checks([{"name": "e2e", "conclusion": None}], REQUIRED), [])
 
 
 class OneCommentTest(unittest.TestCase):

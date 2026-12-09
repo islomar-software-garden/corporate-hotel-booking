@@ -9,7 +9,8 @@ Reasons, each read from live state on every run:
   requires the code owner's approval, and a GitHub App cannot give it (#252, `/.github/`);
 - unknown update type: the guard of dependabot-auto-merge.yml and `update_risks` in
   check_supply_chain.py holds it (`dependencies:needs-human`);
-- failing required check: a check of REQUIRED_CHECKS failed on the head commit;
+- failing required check: a check the `main` ruleset requires failed on the head commit. With an
+  unknown update type, `supply-chain` fails by design: the guard section already says so;
 - auto-merge is off: a safe update, but the App, the ruleset or the repository setting is missing
   (`dependencies:safe`).
 The human's approval of the head ends the first two.
@@ -49,7 +50,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from check_supply_chain import DEPENDABOT, owner_approved_head  # noqa: E402
 from codeowners import parse, rule_of  # noqa: E402
-from dependabot_approved_merge import REQUIRED_CHECKS  # noqa: E402
 
 MARKER = "<!-- chb-dependabot-why -->"
 GUARD_DATA = re.compile(r"<!-- chb-dependabot-guard (\[.*?\]) -->")
@@ -179,11 +179,11 @@ def carried_guard(comment: dict[str, Any] | None) -> list[str]:
     return [clean(item) for item in value if isinstance(item, str)] if isinstance(value, list) else []
 
 
-def failing_checks(runs: Sequence[dict[str, Any]]) -> list[tuple[str, str]]:
+def failing_checks(runs: Sequence[dict[str, Any]], required: Sequence[str]) -> list[tuple[str, str]]:
     """The required checks that failed on the head, with a run URL, sorted by name."""
     results: dict[str, list[dict[str, Any]]] = {}
     for run in runs:
-        if run.get("name") in REQUIRED_CHECKS:
+        if run.get("name") in required:
             results.setdefault(str(run["name"]), []).append(run)
     found = []
     for name, named in sorted(results.items()):
@@ -192,6 +192,17 @@ def failing_checks(runs: Sequence[dict[str, Any]]) -> list[tuple[str, str]]:
             failed = next(run for run in named if str(run.get("conclusion")) in FAILED | REPLACEABLE)
             found.append((name, str(failed.get("html_url", ""))))
     return found
+
+
+def required_checks(repo: str, gh: Gh) -> set[str]:
+    """The checks the rules of `main` require, read live (infra/github/repository.tf sets them)."""
+    rules = gh(["api", f"repos/{repo}/rules/branches/main"]) or []
+    return {
+        str(check.get("context"))
+        for rule in rules
+        if rule.get("type") == "required_status_checks"
+        for check in (rule.get("parameters") or {}).get("required_status_checks") or []
+    }
 
 
 def _pages(gh: Gh, path: str) -> list[Any]:
@@ -240,6 +251,9 @@ def gather(repo: str, number: int, human: str, codeowners: str, gh: Gh, classifi
     else:
         guard = (carried_guard(comment) or ["no known update type (label dependencies:needs-human)"]) if NEEDS_HUMAN in labels else []
         auto_merge_off = SAFE_LABEL in labels and not pr.get("auto_merge")
+    required = required_checks(repo, gh)
+    if guard:
+        required.discard("supply-chain")  # it fails because of the guard, named in its own section
     facts = Facts(
         number=number,
         files=files,
@@ -247,7 +261,7 @@ def gather(repo: str, number: int, human: str, codeowners: str, gh: Gh, classifi
         human_approved=owner_approved_head(reviews, human, head),
         guard=guard,
         auto_merge_off=auto_merge_off,
-        failing_checks=failing_checks(runs),
+        failing_checks=failing_checks(runs, sorted(required)),
     )
     return facts, comment
 
