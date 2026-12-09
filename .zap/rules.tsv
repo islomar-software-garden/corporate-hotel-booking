@@ -1,0 +1,8 @@
+# OWASP ZAP baseline rules for the production scan (CHB-25). Format: rule id, action, (name), reason.
+# Tab-separated. ZAP reads the first two columns; scripts/zap_alerts.py requires a reason for every line.
+# An alert whose rule is not listed here fails the scan job. FAIL lines fail it too.
+10015	WARN	(Re-examine Cache-control Directives)	Informational: the page sets Cache-Control; review it once pages carry user data.
+10049	WARN	(Storable and Cacheable Content)	Informational: hashed files under /assets are cached for a year on purpose (CHB-229); no user data yet.
+10063	WARN	(Permissions Policy Header Not Set)	Low: a missing hardening header; the fix is CHB-263, which removes this line.
+10109	IGNORE	(Modern Web Application)	Informational: the frontend is a single-page app by design; nothing to fix.
+90004	WARN	(Insufficient Site Isolation Against Spectre Vulnerability)	Low: Cross-Origin-*-Policy headers missing; the fix is CHB-263, which removes this line.
