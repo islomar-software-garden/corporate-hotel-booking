@@ -57,12 +57,32 @@ DENIED = [
     "vitest run --retry 2",
     "npm --prefix test test",
     "python3 -m unittest discover 2>&1 | tail",
+    "make test-backend",
+    "make test-backend-typescript",
+    "make test-frontend",
+    ".devcontainer/run make test-backend",
+    "make -C /repo test-frontend",
+    "make test-backend FILE=",
+    "make test-backend FILE=.",
+    "make test-frontend FILE=./",
+    "make test test-backend",
+    "make -j test-backend",
+    "make -j 4 test-frontend",
+    "make --jobs test-backend-typescript",
 ]
 
 ALLOWED = [
     "make check",
+    "make test-backend FILE=tests/test_health.py",
+    "make test-backend-typescript FILE=tests/health.test.ts",
+    "make test-frontend FILE=src/App.test.tsx",
+    ".devcontainer/run make test-backend FILE=tests/test_health.py",
     "make test",
     "make -C /repo check",
+    "make -C /repo test-frontend FILE=src/App.test.tsx",
+    "make test-scripts",
+    "make -j 4 test-backend FILE=tests/test_health.py",
+    "make -j test-frontend FILE=src/App.test.tsx",
     "pytest tests/test_booking.py",
     "pytest tests/test_booking.py::test_books_a_room",
     "pytest -q tests/",
@@ -120,9 +140,10 @@ class MatcherTest(unittest.TestCase):
         why = hook.reason("uv run pytest") or ""
 
         self.assertIn("full suite", why)
-        self.assertIn("pytest tests/test_x.py", why)
+        self.assertIn("make test-backend FILE=tests/test_x.py", why)
+        self.assertIn("make test-backend-typescript FILE=tests/x.test.ts", why)
+        self.assertIn("make test-frontend FILE=src/x.test.tsx", why)
         self.assertIn("-k", why)
-        self.assertIn("npx vitest run src/x.test.ts", why)
         self.assertIn("-p 'test_x.py'", why)
         self.assertIn("make check", why)
 

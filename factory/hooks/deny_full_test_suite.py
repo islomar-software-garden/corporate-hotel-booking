@@ -3,13 +3,15 @@
 
 While iterating, the agent runs the tests related to its change. The full suite runs in
 `make check` before every commit (CLAUDE.md), and `make check` and `make test` (the tests only) stay allowed.
+A package target (`make test-backend`, `make test-backend-typescript`, `make test-frontend`) is narrowed only by `FILE=`.
 
 Denied, when nothing narrows the run:
 - `pytest`, `py.test`, `python -m pytest`, `uv run pytest`: narrowed by a path (a word with `/` or `::`,
   or ending in `.py`), `-k` or `--lf`; a marker (`-m`) does not narrow;
 - `vitest`, `npx vitest run`, `npm test`, `npm run test`: narrowed by a file filter, `-t` or `--changed`;
 - `python3 -m unittest` and `python3 -m unittest discover`: narrowed by `-s <dir>`, `-p <pattern>`,
-  `-k`, a start folder, a module or a file.
+  `-k`, a start folder, a module or a file;
+- `make test-backend`, `make test-backend-typescript`, `make test-frontend`: narrowed by `FILE=<path>`.
 A path of `.` and a vitest filter that is a number do not narrow. Redirections and launchers
 (`rtk`, `uv run`, `npx`, `cd x &&`) are stripped first.
 
@@ -52,10 +54,17 @@ NPM_RUN = {"run", "run-script", "rum", "urn"}
 UNITTEST_VALUE_OPTIONS = {"-s", "--start-directory", "-p", "--pattern", "-t", "--top-level-directory", "-k"}
 UNITTEST_FILTERS = ("-k", "-p", "--pattern")
 
+# One package's whole suite (Makefile, CHB-259); narrowed only by `FILE=<path>`.
+PACKAGE_TEST_TARGETS = {"test-backend", "test-backend-typescript", "test-frontend"}
+MAKE_VALUE_OPTIONS = {"-C", "--directory", "-f", "--file", "--makefile", "-I", "--include-dir", "-o", "-W"}
+MAKE_OPTIONAL_VALUE = {"-j", "--jobs"}
+
 REASON = (
     "Blocked: `{run}` runs the full suite. While iterating, run the related tests only: "
-    "`.devcontainer/run bash -c 'cd backend && uv run pytest tests/test_x.py'` or `... uv run pytest -k name`, "
-    "`.devcontainer/run bash -c 'cd frontend && npx vitest run src/x.test.ts'`, "
+    "`.devcontainer/run make test-backend FILE=tests/test_x.py`, "
+    "`.devcontainer/run make test-backend-typescript FILE=tests/x.test.ts`, "
+    "`.devcontainer/run make test-frontend FILE=src/x.test.tsx`, "
+    "or `.devcontainer/run bash -c 'cd backend && uv run pytest -k name'`, "
     "`python3 -I -m unittest discover -s factory/tests -p 'test_x.py'`. "
     "`.devcontainer/run make check` runs the full suite before every commit (CLAUDE.md)."
 )
@@ -106,12 +115,35 @@ def full_suite(words: list[str]) -> bool:
     if prog == "npm":
         script_args = _npm_test_args(args)
         return script_args is not None and not _narrowed(script_args, VITEST_VALUE_OPTIONS, VITEST_FILTERS, _vitest_filter)
+    if prog == "make":
+        return _make_full_package_suite(args)
     if prog == "unittest":
         if args[:1] == ["discover"]:
             args = args[1:]
         start = _option_value(args, {"-s", "--start-directory"})
         return start in (None, *WHOLE) and not _narrowed(args, UNITTEST_VALUE_OPTIONS, UNITTEST_FILTERS, _any_target)
     return False
+
+
+def _make_full_package_suite(args: list[str]) -> bool:
+    """`make test-backend` and its siblings run one package's whole suite unless `FILE=` names a file.
+
+    `make check` and `make test` stay allowed: they are the full gate, not an iteration step.
+    """
+    words: list[str] = []
+    rest = iter(args)
+    for arg in rest:
+        if arg in MAKE_VALUE_OPTIONS:
+            next(rest, None)
+        elif arg in MAKE_OPTIONAL_VALUE:
+            # `-j` and `--jobs` take an optional value: only a number is theirs.
+            following = next(rest, None)
+            if following is not None and not following.isdigit():
+                words.append(following)
+        elif not arg.startswith("-"):
+            words.append(arg)
+    narrowed = any(w.startswith("FILE=") and w.split("=", 1)[1] not in ("", *WHOLE) for w in words)
+    return not narrowed and any(w in PACKAGE_TEST_TARGETS for w in words)
 
 
 def _npm_test_args(args: list[str]) -> list[str] | None:
