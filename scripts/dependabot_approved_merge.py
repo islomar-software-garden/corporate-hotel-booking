@@ -39,7 +39,7 @@ from check_supply_chain import DEPENDABOT, is_dependabot_commit, owner_approved_
 LABEL = "dependencies:needs-human"
 BASE = "main"
 # Same list as the ruleset step of dependabot-auto-merge.yml (a test compares them).
-REQUIRED_CHECKS = ("backend", "frontend", "e2e", "supply-chain", "dependency-review", "workflow-guard")
+REQUIRED_CHECKS = ("backend", "frontend", "e2e", "supply-chain", "dependency-review")
 
 
 @dataclass(frozen=True)

@@ -280,8 +280,9 @@ zizmor and actionlint scan every workflow in the required `backend` job (`make c
 
 Rollout is expand/contract:
 
-1. Merge the check. Watch it on real PRs while it blocks nothing.
-2. Make it required in `infra/github` (the human applies it).
+1. Merge the check (#259). Watch it on real PRs while it blocks nothing: no ruleset requires it yet.
+2. A later PR makes it required in `infra/github` (the human applies it)
+   and adds it to the checks the auto-merge workflows wait for (`dependabot-auto-merge.yml`, `scripts/dependabot_approved_merge.py`).
 3. Remove the `/.github/` code owner line. Not before the open question below has an answer.
 
 These files keep their own code-owner lines, below the directory line:
@@ -315,7 +316,7 @@ Consequences:
   Dependabot cooldown does not delay security updates. For uv, `exclude-newer` still does (see above).
 - Unattended merge starts only when these exist:
   the GitHub App with its Dependabot secrets,
-  the `main` ruleset requiring `backend`, `frontend`, `e2e`, `supply-chain`, `dependency-review` and `workflow-guard` (CHB-265),
+  the `main` ruleset requiring `backend`, `frontend`, `e2e`, `supply-chain`, `dependency-review` (and `workflow-guard` after CHB-265 step 2),
   and the `allow auto-merge` setting.
   The ruleset requires 1 approval. The App approval must count (CHB-88).
   A user report says an App approval with contents read shows as "approved with read-only permissions" and does not count.
