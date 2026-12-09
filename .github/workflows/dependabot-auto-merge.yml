@@ -15,6 +15,9 @@
 # The merge must not use GITHUB_TOKEN: events created with it start no workflow runs, so
 # CI on `main` and the deploy would never run. Auto-merge is enabled with a GitHub App
 # token instead. Until the App exists, safe PRs get `dependencies:safe` and a human merges.
+#
+# Job `explain-wait` (CHB-264): a PR that waits for the human gets one comment that says why
+# (scripts/dependabot_why.py). dependabot-why.yml updates it when a required check finishes.
 name: Dependabot auto-merge
 
 on:
@@ -42,6 +45,10 @@ jobs:
     permissions:
       contents: read # fetch-metadata reads the PR commits
       pull-requests: write # labels
+    outputs:
+      safe: ${{ steps.decide.outputs.safe }}
+      reasons: ${{ steps.decide.outputs.reasons }}
+      auto-merge: ${{ steps.automerge.outputs.enabled }}
     env:
       PR_URL: ${{ github.event.pull_request.html_url }}
       # Dependabot-triggered runs only see Dependabot secrets, not Actions secrets.
@@ -68,6 +75,9 @@ jobs:
             end' <<<"$DEPENDENCIES")
           if [ -n "$reasons" ]; then
             echo "safe=false" >> "$GITHUB_OUTPUT"
+            # Multi-line output for explain-wait; the delimiter is random, so no reason line can end it.
+            delimiter="EOF_$(openssl rand -hex 16)"
+            { echo "reasons<<$delimiter"; echo "$reasons"; echo "$delimiter"; } >> "$GITHUB_OUTPUT"
             { echo "### Needs a human"; echo; sed 's/^/- /' <<<"$reasons"; } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "safe=true" >> "$GITHUB_OUTPUT"
@@ -148,3 +158,36 @@ jobs:
         run: |
           echo "::notice::Safe update. Auto-merge is off (App, ruleset or repository setting missing); merge by hand."
           gh pr edit "$PR_URL" --add-label "dependencies:safe" || echo "::warning::label missing in the repository"
+
+  explain-wait:
+    # CHB-264: say on the PR why it waits for the human, or nothing when it merges on its own.
+    # Runs after the classify job, so labels and auto-merge are set. The script and CODEOWNERS come
+    # from the base commit: GitHub reads code owners from the base branch, and no PR file runs.
+    needs: classify-dependabot-update
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One writer per head at a time: dependabot-why.yml uses the same group, so two runs cannot both
+    # post a first comment.
+    concurrency:
+      group: dependabot-why-${{ github.event.pull_request.head.sha }}
+      cancel-in-progress: false
+    permissions:
+      contents: read # checkout of the base commit
+      pull-requests: write # read the PR, its files and reviews; write the comment
+      checks: read # the head commit's check runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Say why the PR waits for the human
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          GUARD_REASONS: ${{ needs.classify-dependabot-update.outputs.reasons }}
+          SAFE: ${{ needs.classify-dependabot-update.outputs.safe }}
+          AUTO_MERGE: ${{ needs.classify-dependabot-update.outputs.auto-merge }}
+          # The human, not github.repository_owner: an organization owns the repository after CHB-204.
+          HUMAN: islomar
+        run: python3 -I scripts/dependabot_why.py --repo "$REPO" --human "$HUMAN" --pr "$PR" --classified

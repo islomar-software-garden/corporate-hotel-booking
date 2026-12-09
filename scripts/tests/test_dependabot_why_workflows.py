@@ -1,0 +1,83 @@
+"""The workflows that write the "why it waits" comment keep the properties CHB-264 promises.
+
+No PR file runs: both check out a commit of main. Both share one concurrency group per head, so
+two runs cannot both post a first comment. dependabot-why.yml listens to every workflow that
+reports a required check. The test reads the files as text: `python3 -I` has no YAML parser.
+"""
+
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github" / "workflows"
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from dependabot_approved_merge import REQUIRED_CHECKS  # noqa: E402
+
+
+def job_block(text: str, job: str) -> str:
+    match = re.search(rf"^  {re.escape(job)}:\n((?:    .*\n|\s*\n)*)", text, re.MULTILINE)
+    if not match:
+        raise AssertionError(f"no job {job}")
+    return match.group(1)
+
+
+class AutoMergeExplainJobTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.text = (WORKFLOWS / "dependabot-auto-merge.yml").read_text(encoding="utf-8")
+        cls.job = job_block(cls.text, "explain-wait")
+
+    def test_it_runs_after_the_classify_job(self):
+        self.assertIn("needs: classify-dependabot-update", self.job)
+
+    def test_it_runs_the_base_commit_not_the_pr(self):
+        self.assertIn("ref: ${{ github.event.pull_request.base.sha }}", self.job)
+        self.assertIn("persist-credentials: false", self.job)
+
+    def test_it_hands_over_what_the_classify_job_decided(self):
+        for output in ("reasons", "safe", "auto-merge"):
+            with self.subTest(output=output):
+                self.assertIn(f"needs.classify-dependabot-update.outputs.{output} }}}}", self.job)
+                self.assertRegex(self.text, rf"\n      {output}: \$\{{\{{ steps\.")
+        self.assertIn("scripts/dependabot_why.py --repo \"$REPO\" --human \"$HUMAN\" --pr \"$PR\" --classified", self.job)
+
+    def test_the_unsafe_branch_writes_the_reasons_output(self):
+        self.assertIn('echo "reasons<<$delimiter"', self.text)
+
+
+class WorkflowRunTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.text = (WORKFLOWS / "dependabot-why.yml").read_text(encoding="utf-8")
+
+    def test_it_runs_main_only(self):
+        self.assertIn("ref: ${{ github.sha }}", self.text)
+        self.assertIn("persist-credentials: false", self.text)
+        self.assertIn("github.event.workflow_run.head_repository.id == github.event.workflow_run.repository.id", self.text)
+
+    def test_it_listens_to_every_workflow_with_a_required_check(self):
+        listened = set(re.search(r"workflows: \[(.*)\]", self.text)[1].split(", "))
+        reporting = set()
+        for path in WORKFLOWS.glob("*.yml"):
+            text = path.read_text(encoding="utf-8")
+            jobs = set(re.findall(r"^  ([a-z0-9-]+):\n", text, re.MULTILINE)) | set(
+                re.findall(r"^    name: ([a-z0-9-]+)\s*$", text, re.MULTILINE)
+            )
+            if jobs & set(REQUIRED_CHECKS) and "pull_request" in text:
+                reporting.add(re.search(r"^name: (.+)$", text, re.MULTILINE)[1].strip())
+        self.assertTrue(reporting)
+        self.assertLessEqual(reporting, listened)
+
+    def test_both_workflows_share_one_concurrency_group_per_head(self):
+        auto = (WORKFLOWS / "dependabot-auto-merge.yml").read_text(encoding="utf-8")
+        self.assertIn("group: dependabot-why-${{ github.event.pull_request.head.sha }}", auto)
+        self.assertIn("group: dependabot-why-${{ github.event.workflow_run.head_sha }}", self.text)
+        self.assertEqual(auto.count("cancel-in-progress: false"), 1)
+        self.assertIn("cancel-in-progress: false", self.text)
+
+
+if __name__ == "__main__":
+    unittest.main()
