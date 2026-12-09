@@ -46,6 +46,14 @@ After a merge that changes `infra/gcp`, CI applies it once the human approves (C
 3. The job plans again as `github-applier` and applies only if the changes equal the approved plan.
    A delete, a replace or a budget change is refused: the log prints the local command with `ALLOW_DESTROY`. Apply it locally as below, then re-run the job.
 
+A deploy waits for this apply (CHB-253): the `gate` job of `deploy.yml` deploys a commit only when its `infra/gcp` equals the `infra/gcp` of the latest successful `infra-apply` deployment.
+When the apply succeeds, the head of `main` deploys on its own.
+The order is always apply, then deploy. Split a change that needs the app deployed first into pull requests (expand, then contract):
+
+1. Expand: the infrastructure accepts both the old and the new app, for example a new service account or variable next to the old one. Merge, approve the apply; the old app keeps running.
+2. Change the app to use the new part. Merge; it deploys once the gate passes.
+3. Contract: remove the old part in a third pull request. A removal is a delete, so CI refuses it and the human applies it locally, below.
+
 `infra/github` and refused changes stay a local apply by the human, after the PR with the Terraform change merges:
 
 1. Update `main`: `git switch main && git pull --ff-only`.

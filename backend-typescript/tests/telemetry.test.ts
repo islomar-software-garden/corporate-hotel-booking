@@ -1,21 +1,46 @@
 import { Writable } from "node:stream";
 
-import { InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
+import {
+  AggregationTemporality,
+  DataPointType,
+  InMemoryMetricExporter,
+} from "@opentelemetry/sdk-metrics";
+import { InMemorySpanExporter } from "@opentelemetry/sdk-trace";
 import { afterAll, beforeEach, expect, test, vi } from "vitest";
 
 import { createApp } from "../src/app.ts";
 import { loggerOptions } from "../src/logs.ts";
-import { startTelemetry, telemetryFromEnv } from "../src/telemetry.ts";
+import { startTelemetry, telemetryFromEnv, telemetryOptionsFromEnv } from "../src/telemetry.ts";
 
 const TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
 const exporter = new InMemorySpanExporter();
+const metricExporter = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
 // The SDK registers itself globally, so this file starts it once.
+// Metrics go out with every flush here: an interval of 0.
 const telemetry = startTelemetry({
   version: "abc123",
-  spanProcessors: [new SimpleSpanProcessor({ exporter })],
+  spanExporter: exporter,
+  metricExporter,
+  metricIntervalMs: 0,
 });
 
-beforeEach(() => exporter.reset());
+beforeEach(() => {
+  exporter.reset();
+  metricExporter.reset();
+});
+
+/** The `http.server.request.duration` points of the last metric export, by route. */
+function durationPoints() {
+  const last = metricExporter.getMetrics().at(-1);
+  const metric = last?.scopeMetrics
+    .flatMap((scope) => scope.metrics)
+    .find((candidate) => candidate.descriptor.name === "http.server.request.duration");
+  if (metric?.dataPointType !== DataPointType.HISTOGRAM) return [];
+  return metric.dataPoints.map((point) => ({
+    attributes: point.attributes,
+    count: point.value.count,
+  }));
+}
 afterAll(() => telemetry.shutdown());
 
 /** The span ends and is exported just after the response: wait for the first one. */
@@ -93,6 +118,78 @@ test("a log line has the Cloud Logging shape and links to its trace", async () =
     "logging.googleapis.com/spanId": span?.spanId,
     "logging.googleapis.com/trace_sampled": true,
   });
+});
+
+test("the response ends after its span and its duration metric are exported", async () => {
+  const { app } = await tracedApp();
+
+  await app.inject("/api/things/7");
+
+  // No waiting: the flush ran before the response ended.
+  expect(exporter.getFinishedSpans()).toHaveLength(1);
+  expect(durationPoints()).toContainEqual({
+    attributes: {
+      "http.request.method": "GET",
+      "http.route": "/api/things/:id",
+      "http.response.status_code": 200,
+    },
+    count: expect.any(Number),
+  });
+});
+
+test("health checks still record their request metric", async () => {
+  const { app } = await tracedApp();
+
+  await app.inject("/api/health");
+  await app.inject("/api/health");
+
+  expect(exporter.getFinishedSpans()).toEqual([]);
+  expect(durationPoints()).toContainEqual(
+    expect.objectContaining({
+      attributes: expect.objectContaining({ "http.route": "/api/health" }),
+    }),
+  );
+});
+
+test("Cloud Run settings: Google's endpoint, the region and the service name", () => {
+  const options = telemetryOptionsFromEnv(
+    {
+      OTEL_EXPORTER_OTLP_ENDPOINT: "https://telemetry.googleapis.com/",
+      GOOGLE_CLOUD_PROJECT: "my-project",
+      GOOGLE_CLOUD_REGION: "europe-west1",
+      K_SERVICE: "chb-typescript",
+      K_REVISION: "chb-typescript-00007-abc",
+    },
+    "abc123",
+  );
+
+  expect(options?.metricExporter).toBeDefined();
+  expect(options?.metricsOffReason).toBeUndefined();
+  expect(options?.projectId).toBe("my-project");
+  expect(options?.platformAttributes).toEqual({
+    "cloud.provider": "gcp",
+    "cloud.region": "europe-west1",
+    "cloud.platform": "gcp_cloud_run",
+    "faas.name": "chb-typescript",
+    "faas.version": "chb-typescript-00007-abc",
+  });
+});
+
+test("metrics are off on Google's endpoint without a region, and the reason is given", () => {
+  const options = telemetryOptionsFromEnv(
+    { OTEL_EXPORTER_OTLP_ENDPOINT: "https://telemetry.googleapis.com" },
+    "abc123",
+  );
+
+  expect(options?.metricExporter).toBeUndefined();
+  expect(options?.metricsOffReason).toMatch(/GOOGLE_CLOUD_REGION/);
+});
+
+test("a local endpoint exports metrics without a region", () => {
+  expect(
+    telemetryOptionsFromEnv({ OTEL_EXPORTER_OTLP_ENDPOINT: "http://lgtm:4318" }, "dev")
+      ?.metricExporter,
+  ).toBeDefined();
 });
 
 test("telemetry is off without an endpoint, or when the SDK is disabled", () => {

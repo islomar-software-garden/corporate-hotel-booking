@@ -57,7 +57,7 @@ export async function createApp({
   });
 
   if (telemetry !== undefined) {
-    await app.register(telemetry.plugin);
+    await telemetry.register(app);
     app.addHook("onClose", () => telemetry.shutdown());
   }
   // Before the limits: their error responses carry the security headers too.

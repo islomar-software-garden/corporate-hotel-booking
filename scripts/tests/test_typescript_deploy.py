@@ -50,7 +50,7 @@ class DeployWorkflowTest(unittest.TestCase):
 
     def test_builds_the_typescript_target_into_its_own_image(self):
         self.assertIn('--target typescript -t "$IMAGE_TYPESCRIPT"', self.deploy)
-        self.assertRegex(DEPLOY.read_text(), r"IMAGE_TYPESCRIPT: .*/chb/app-typescript:\$\{\{ github\.event\.workflow_run\.head_sha \}\}")
+        self.assertRegex(DEPLOY.read_text(), r"IMAGE_TYPESCRIPT: .*/chb/app-typescript:\$\{\{ needs\.gate\.outputs\.sha \}\}")
 
     def test_skips_only_when_the_service_is_missing_and_before_any_build(self):
         step = self.deploy[self.deploy.index("Build, push and deploy the TypeScript backend") :]
@@ -105,6 +105,19 @@ class CloudRunTest(unittest.TestCase):
         self.assertRegex(block, r"service_account\s*=\s*google_service_account\.runtime\.email")
         self.assertIn("template[0].containers[0].image", block)
         self.assertRegex(block, r"prevent_destroy\s*=\s*true")
+
+    def test_both_services_send_telemetry_to_google_with_their_region(self):
+        # CHB-261: without the endpoint the TypeScript service sends nothing; without the
+        # region, telemetry.googleapis.com rejects every metric point.
+        text = CLOUD_RUN.read_text()
+        for service in ("google_cloud_run_v2_service.chb", "google_cloud_run_v2_service.chb_typescript"):
+            with self.subTest(service=service):
+                block = resource_block(text, service)
+                self.assertRegex(
+                    block,
+                    r'name\s*=\s*"OTEL_EXPORTER_OTLP_ENDPOINT"\s+value\s*=\s*"https://telemetry\.googleapis\.com"',
+                )
+                self.assertRegex(block, r'name\s*=\s*"GOOGLE_CLOUD_REGION"\s+value\s*=\s*var\.region')
 
 
 if __name__ == "__main__":
