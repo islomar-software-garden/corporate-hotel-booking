@@ -65,9 +65,11 @@ WORKFLOWS = $(CURDIR)/.github/workflows
 # .devcontainer/install-actionlint.sh, in the sandbox image and in CI.
 # actionlint 1.7.12 does not know the `vulnerability-alerts` token scope yet. GitHub documents it
 # (docs: github-token-available-permissions), and ci.yml needs it (CHB-145). Only that message is ignored.
+# `-shellcheck= -pyflakes=`: actionlint runs them when they are on PATH. The CI runner has shellcheck,
+# the sandbox has neither, so without the flags the same commit could pass here and fail in CI.
 check-workflows: ## Scan .github/workflows with zizmor (medium severity or above fails) and actionlint
 	cd backend && uv run --locked zizmor --offline --color never --min-severity medium "$(WORKFLOWS)"
-	actionlint -no-color -ignore 'unknown permission scope "vulnerability-alerts"\.' \
+	actionlint -no-color -shellcheck= -pyflakes= -ignore 'unknown permission scope "vulnerability-alerts"\.' \
 		$$(find "$(WORKFLOWS)" -maxdepth 1 -name '*.y*ml' | sort)
 
 lint-backend: ## Lint and typecheck the backend (ruff and pyright)

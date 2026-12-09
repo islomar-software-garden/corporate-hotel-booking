@@ -280,11 +280,21 @@ zizmor and actionlint scan every workflow in the required `backend` job (`make c
 
 Rollout is expand/contract:
 
-1. Merge the check, and make it required in `infra/github` (the human applies it).
-2. After a green run on a real PR, remove the `/.github/` code owner line.
+1. Merge the check. Watch it on real PRs while it blocks nothing.
+2. Make it required in `infra/github` (the human applies it).
+3. Remove the `/.github/` code owner line. Not before the open question below has an answer.
 
-These files keep their own code-owner lines, below the directory line: `.github/CODEOWNERS`, `.github/dependabot.yml`, the workflow and its script, and the re-run script.
-`scripts/tests/test_codeowners.py` fails if one of these lines goes or moves above the directory line.
+These files keep their own code-owner lines, below the directory line:
+`.github/CODEOWNERS`, `.github/dependabot.yml`, the workflow and its script, the re-run script, and `.devcontainer/install-actionlint.sh`.
+`scripts/tests/test_codeowners.py` checks them with and without the `/.github/` line.
+
+Open question before step 3: duplicate check names.
+The ruleset matches required checks by name and app (GitHub Actions), not by workflow file.
+The agent App keeps `workflows` write (CHB-86).
+With `/.github/` unowned, an agent PR could add a workflow with a job named `workflow-guard`, or `backend`, that always passes.
+GitHub's docs call same-named jobs in several workflows "ambiguous" and do not say which run counts.
+Step 3 waits until an anchor that does not depend on the name exists, or the human accepts the risk.
+Candidates: an organization ruleset that requires a workflow by file and ref ("Require workflows to pass before merging"), or `workflows` write removed from the agent App.
 
 Consequences:
 
