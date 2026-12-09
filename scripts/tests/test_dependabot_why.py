@@ -136,10 +136,49 @@ class AutoMergeTest(unittest.TestCase):
         run(gh, why.Classified((), True))
         self.assertIn("merge by hand", gh.writes[0][2])
 
-    def test_after_the_classify_job_the_safe_label_and_no_auto_merge_mean_off(self):
-        gh = FakeGh(labels=[why.SAFE_LABEL])
+    def test_after_the_classify_job_auto_merge_is_read_from_the_pr(self):
+        off = FakeGh()
+        run(off, classified=None)
+        self.assertIn("**Auto-merge is off.**", off.writes[0][2])
+        on = FakeGh(auto_merge={"merge_method": "squash"})
+        run(on, classified=None)
+        self.assertEqual(on.writes, [])
+
+    def test_an_approved_needs_human_update_without_auto_merge_still_waits(self):
+        approval = {"user": {"login": HUMAN}, "state": "APPROVED", "commit_id": HEAD}
+        gh = FakeGh(labels=[why.NEEDS_HUMAN], reviews=[approval])
         run(gh, classified=None)
-        self.assertIn("**Auto-merge is off.**", gh.writes[0][2])
+        body = gh.writes[0][2]
+        self.assertIn("**Auto-merge is off.**", body)
+        self.assertNotIn("Unknown update type", body)
+        self.assertNotIn("Nothing on this pull request waits", body)
+
+    def test_the_guard_section_says_why_auto_merge_is_off(self):
+        gh = FakeGh(labels=[why.NEEDS_HUMAN])
+        run(gh, classified=None)
+        self.assertNotIn("**Auto-merge is off.**", gh.writes[0][2])
+
+
+class FindPrTest(unittest.TestCase):
+    """The workflow_run path trusts only an open Dependabot PR of this repository with the run's head."""
+
+    def test_the_matching_pr_is_found(self):
+        self.assertEqual(why.find_pr(REPO, HEAD, FakeGh()), 252)
+
+    def test_any_other_pr_is_ignored(self):
+        for name, change in {
+            "another author": lambda pr: pr.update(user={"login": "islomar"}),
+            "another head": lambda pr: pr.update(head={"sha": "b" * 40, "repo": {"full_name": REPO}}),
+            "a fork": lambda pr: pr.update(head={"sha": HEAD, "repo": {"full_name": "fork/repo"}}),
+            "closed": lambda pr: pr.update(state="closed"),
+        }.items():
+            with self.subTest(name):
+                gh = FakeGh()
+                change(gh.pr)
+                self.assertIsNone(why.find_pr(REPO, HEAD, gh))
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(why.main(["--repo", REPO, "--human", HUMAN, "--head-sha", HEAD], gh, {}), 0)
+                self.assertEqual(gh.writes, [])
 
 
 class FailingCheckTest(unittest.TestCase):
@@ -233,7 +272,7 @@ class MainTest(unittest.TestCase):
         self.assertNotIn("Auto-merge is off", gh.writes[0][2])
 
     def test_a_head_sha_finds_the_pull_request(self):
-        gh = FakeGh(labels=[why.SAFE_LABEL])
+        gh = FakeGh()
         code, _ = self.call(["--repo", REPO, "--human", HUMAN, "--head-sha", HEAD], gh)
         self.assertEqual(code, 0)
         self.assertEqual(gh.writes[0][1], f"repos/{REPO}/issues/252/comments")
@@ -256,7 +295,7 @@ class MainTest(unittest.TestCase):
         self.assertIn("::error::", out)
 
     def test_the_guard_data_round_trips(self):
-        body = why.comment_body(why.Facts(1, guard=["a: unknown update type none"]), HUMAN)
+        body = why.comment_body(why.Facts(guard=["a: unknown update type none"]), HUMAN)
         self.assertEqual(why.carried_guard({"body": body}), ["a: unknown update type none"])
         self.assertEqual(json.loads(why.GUARD_DATA.search(body)[1]), ["a: unknown update type none"])
 

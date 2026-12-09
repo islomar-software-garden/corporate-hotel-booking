@@ -11,8 +11,8 @@ Reasons, each read from live state on every run:
   check_supply_chain.py holds it (`dependencies:needs-human`);
 - failing required check: a check the `main` ruleset requires failed on the head commit. With an
   unknown update type, `supply-chain` fails by design: the guard section already says so;
-- auto-merge is off: a safe update, but the App, the ruleset or the repository setting is missing
-  (`dependencies:safe`).
+- auto-merge is off and no guard section says why: the App, the ruleset or the repository setting
+  is missing, or a person turned it off. After the classify job, it is read from the PR itself.
 The human's approval of the head ends the first two.
 
 One comment per PR, found by MARKER and the author `github-actions[bot]`. A later run edits it.
@@ -55,7 +55,6 @@ MARKER = "<!-- chb-dependabot-why -->"
 GUARD_DATA = re.compile(r"<!-- chb-dependabot-guard (\[.*?\]) -->")
 COMMENTER = "github-actions[bot]"
 NEEDS_HUMAN = "dependencies:needs-human"
-SAFE_LABEL = "dependencies:safe"
 FAILED = {"failure", "timed_out", "action_required", "startup_failure"}
 REPLACEABLE = {"cancelled", "stale"}  # failed, unless another run of the same name succeeded
 MAX_TEXT = 200
@@ -76,7 +75,6 @@ def clean(text: object) -> str:
 
 @dataclass(frozen=True)
 class Facts:
-    number: int
     files: Sequence[str] = ()
     codeowners: str = ""
     human_approved: bool = False
@@ -126,11 +124,13 @@ def sections(facts: Facts) -> list[str]:
             "You: nothing, unless the fix needs your decision. An agent fixes it and adds the test that was missing "
             "(human decision 2026-12-08). To speed it up, ask an agent to fix this pull request."
         )
-    if facts.auto_merge_off:
+    guard_shown = facts.guard and not facts.human_approved
+    if facts.auto_merge_off and not guard_shown:
         found.append(
-            "**Auto-merge is off.** The update is safe, but the agent's GitHub App, the `main` ruleset's required "
-            "checks or the repository's auto-merge setting is missing (label `dependencies:safe`; the warning of the "
-            "`Dependabot auto-merge` run names it).\n\n"
+            "**Auto-merge is off.** Nothing merges this pull request on its own: the agent's GitHub App, the `main` "
+            "ruleset's required checks or the repository's auto-merge setting is missing (the warning of the "
+            "`Dependabot auto-merge` run names it), or a person turned auto-merge off. After your approval of a "
+            "`dependencies:needs-human` update, `dependabot-approved-merge.yml` turns it on within minutes when the App exists.\n\n"
             "You: merge by hand once the checks pass."
         )
     return found
@@ -235,7 +235,7 @@ class Classified:
     auto_merge_off: bool
 
 
-def gather(repo: str, number: int, human: str, codeowners: str, gh: Gh, classified: Classified | None) -> tuple[Facts, dict | None] | None:
+def gather(repo: str, number: int, human: str, codeowners: str, gh: Gh, classified: Classified | None) -> tuple[Facts, dict[str, Any] | None] | None:
     """The facts and the existing comment; None when the PR is not an open Dependabot PR."""
     pr = gh(["api", f"repos/{repo}/pulls/{number}"])
     if pr.get("state") != "open" or (pr.get("user") or {}).get("login") != DEPENDABOT:
@@ -250,12 +250,11 @@ def gather(repo: str, number: int, human: str, codeowners: str, gh: Gh, classifi
         guard, auto_merge_off = list(classified.guard), classified.auto_merge_off
     else:
         guard = (carried_guard(comment) or ["no known update type (label dependencies:needs-human)"]) if NEEDS_HUMAN in labels else []
-        auto_merge_off = SAFE_LABEL in labels and not pr.get("auto_merge")
+        auto_merge_off = not pr.get("auto_merge")
     required = required_checks(repo, gh)
     if guard:
         required.discard("supply-chain")  # it fails because of the guard, named in its own section
     facts = Facts(
-        number=number,
         files=files,
         codeowners=codeowners,
         human_approved=owner_approved_head(reviews, human, head),
