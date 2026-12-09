@@ -30,7 +30,10 @@ class ZapWorkflowTest(unittest.TestCase):
 
     def test_it_runs_after_the_smoke_tests_pass_behind_the_main_gate(self):
         self.assertRegex(self.zap, r"(?m)^    needs: \[gate, smoke\]$")
-        self.assertRegex(self.zap, r"(?m)^    if: needs\.gate\.result == 'success' && needs\.smoke\.result == 'success'$")
+        self.assertRegex(
+            self.zap,
+            r"(?m)^    if: needs\.gate\.result == 'success' && needs\.gate\.outputs\.sha != '' && needs\.smoke\.result == 'success'$",
+        )
 
     def test_the_scanner_is_pinned_by_digest(self):
         image = re.search(r"(?m)^      ZAP_IMAGE: (\S+)$", self.zap)
