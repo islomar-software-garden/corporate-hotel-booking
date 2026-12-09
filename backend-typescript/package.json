@@ -17,7 +17,7 @@
     "@fastify/helmet": "^13.2.0",
     "@fastify/otel": "1.0.1",
     "@fastify/rate-limit": "^11.2.2",
-    "@fastify/type-provider-zod": "^1.0.3",
+    "@fastify/type-provider-zod": "^1.0.4",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/resources": "3.0.0",
     "@opentelemetry/sdk-node": "0.300.0",
