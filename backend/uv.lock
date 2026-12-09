@@ -176,7 +176,7 @@ requires-dist = [
     { name = "google-auth", specifier = ">=2.63.1" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.45.3" },
     { name = "opentelemetry-instrumentation-fastapi", specifier = ">=0.66b2" },
-    { name = "opentelemetry-sdk", specifier = ">=1.45.2" },
+    { name = "opentelemetry-sdk", specifier = ">=1.45.3" },
     { name = "requests", specifier = ">=2.34.2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.55.0" },
 ]
