@@ -166,10 +166,10 @@ jobs:
     needs: classify-dependabot-update
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # One writer per head at a time: dependabot-why.yml uses the same group, so two runs cannot both
-    # post a first comment.
+    # One writer per PR at a time: dependabot-why.yml uses the same group, so two runs cannot both
+    # post a first comment, also across a rebase.
     concurrency:
-      group: dependabot-why-${{ github.event.pull_request.head.sha }}
+      group: dependabot-why-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     permissions:
       contents: read # checkout of the base commit

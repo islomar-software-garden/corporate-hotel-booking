@@ -28,9 +28,10 @@ jobs:
       (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_review')
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Same group as job explain-wait of dependabot-auto-merge.yml: one writer per head at a time.
+    # Same group as job explain-wait of dependabot-auto-merge.yml: one writer per PR at a time.
+    # GitHub fills pull_requests for a PR of this repository; the head SHA is the fallback.
     concurrency:
-      group: dependabot-why-${{ github.event.workflow_run.head_sha }}
+      group: dependabot-why-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
       cancel-in-progress: false
     permissions:
       contents: read # checkout of main

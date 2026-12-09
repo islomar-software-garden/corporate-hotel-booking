@@ -25,7 +25,8 @@ Two callers, both with the job token:
 - dependabot-auto-merge.yml, after the classify job (`--classified`): GUARD_REASONS holds the
   guard's lines (empty when safe), SAFE and AUTO_MERGE what that job decided;
 - dependabot-why.yml, after a required check's workflow finished (`--head-sha`): the guard's lines
-  come from the hidden GUARD_DATA line of the last comment while the PR keeps `dependencies:needs-human`.
+  come from the hidden GUARD_DATA line of the last comment, if it was written for the same head,
+  while the PR keeps `dependencies:needs-human`.
 Both read CODEOWNERS from their checkout of main, the branch GitHub reads it from.
 
 Usage: dependabot_why.py --repo OWNER/NAME --human LOGIN (--pr N --classified | --head-sha SHA) [--dry-run]
@@ -52,7 +53,7 @@ from check_supply_chain import DEPENDABOT, owner_approved_head  # noqa: E402
 from codeowners import parse, rule_of  # noqa: E402
 
 MARKER = "<!-- chb-dependabot-why -->"
-GUARD_DATA = re.compile(r"<!-- chb-dependabot-guard (\[.*?\]) -->")
+GUARD_DATA = re.compile(r"<!-- chb-dependabot-guard ([0-9a-f]{40}|-) (\[.*?\]) -->")  # head SHA, guard lines
 COMMENTER = "github-actions[bot]"
 NEEDS_HUMAN = "dependencies:needs-human"
 FAILED = {"failure", "timed_out", "action_required", "startup_failure"}
@@ -79,6 +80,7 @@ class Facts:
     codeowners: str = ""
     human_approved: bool = False
     guard: Sequence[str] = ()
+    head: str = ""  # the head commit the guard lines belong to
     auto_merge_off: bool = False
     failing_checks: Sequence[tuple[str, str]] = ()  # (name, run URL)
 
@@ -147,7 +149,7 @@ def comment_body(facts: Facts, human: str) -> str | None:
         f"@{human} this Dependabot pull request waits for you. Why:\n\n"
         + "\n\n".join(found)
         + "\n\nThis comment changes in place on each run (`scripts/dependabot_why.py`, CHB-264).\n"
-        f"<!-- chb-dependabot-guard {guard} -->"
+        f"<!-- chb-dependabot-guard {facts.head if SHA.fullmatch(facts.head) else '-'} {guard} -->"
     )
 
 
@@ -168,12 +170,13 @@ def own_comment(comments: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
     return None
 
 
-def carried_guard(comment: dict[str, Any] | None) -> list[str]:
+def carried_guard(comment: dict[str, Any] | None, head: str) -> list[str]:
+    """The guard lines the last comment stored for this head; none for another head."""
     match = GUARD_DATA.search(str((comment or {}).get("body", "")))
-    if not match:
+    if not match or match[1] != head:
         return []
     try:
-        value = json.loads(match[1])
+        value = json.loads(match[2])
     except ValueError:
         return []
     return [clean(item) for item in value if isinstance(item, str)] if isinstance(value, list) else []
@@ -249,7 +252,7 @@ def gather(repo: str, number: int, human: str, codeowners: str, gh: Gh, classifi
     if classified is not None:
         guard, auto_merge_off = list(classified.guard), classified.auto_merge_off
     else:
-        guard = (carried_guard(comment) or ["no known update type (label dependencies:needs-human)"]) if NEEDS_HUMAN in labels else []
+        guard = (carried_guard(comment, head) or ["no known update type (label dependencies:needs-human)"]) if NEEDS_HUMAN in labels else []
         auto_merge_off = not pr.get("auto_merge")
     required = required_checks(repo, gh)
     if guard:
@@ -258,6 +261,7 @@ def gather(repo: str, number: int, human: str, codeowners: str, gh: Gh, classifi
         files=files,
         codeowners=codeowners,
         human_approved=owner_approved_head(reviews, human, head),
+        head=head,
         guard=guard,
         auto_merge_off=auto_merge_off,
         failing_checks=failing_checks(runs, sorted(required)),

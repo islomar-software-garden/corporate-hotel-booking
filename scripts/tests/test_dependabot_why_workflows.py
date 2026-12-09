@@ -78,11 +78,15 @@ class WorkflowRunTest(unittest.TestCase):
         self.assertGreaterEqual(len(reporting), 4, reporting)
         self.assertLessEqual(reporting, listened)
 
-    def test_both_workflows_share_one_concurrency_group_per_head(self):
+    def test_both_workflows_share_one_concurrency_group_per_pr(self):
         auto = (WORKFLOWS / "dependabot-auto-merge.yml").read_text(encoding="utf-8")
-        self.assertIn("group: dependabot-why-${{ github.event.pull_request.head.sha }}", auto)
-        self.assertIn("group: dependabot-why-${{ github.event.workflow_run.head_sha }}", self.text)
-        self.assertEqual(auto.count("cancel-in-progress: false"), 1)
+        job = job_block(auto, "explain-wait")
+        self.assertIn("group: dependabot-why-${{ github.event.pull_request.number }}", job)
+        self.assertIn("cancel-in-progress: false", job)
+        self.assertIn(
+            "group: dependabot-why-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}",
+            self.text,
+        )
         self.assertIn("cancel-in-progress: false", self.text)
 
 

@@ -294,10 +294,20 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("::error::", out)
 
-    def test_the_guard_data_round_trips(self):
-        body = why.comment_body(why.Facts(guard=["a: unknown update type none"]), HUMAN)
-        self.assertEqual(why.carried_guard({"body": body}), ["a: unknown update type none"])
-        self.assertEqual(json.loads(why.GUARD_DATA.search(body)[1]), ["a: unknown update type none"])
+    def test_the_guard_data_round_trips_for_its_own_head_only(self):
+        body = why.comment_body(why.Facts(guard=["a: unknown update type none"], head=HEAD), HUMAN)
+        self.assertEqual(why.carried_guard({"body": body}, HEAD), ["a: unknown update type none"])
+        self.assertEqual(why.carried_guard({"body": body}, "b" * 40), [])
+        self.assertEqual(json.loads(why.GUARD_DATA.search(body)[2]), ["a: unknown update type none"])
+
+    def test_guard_lines_of_an_older_head_fall_back_to_the_label_line(self):
+        old = why.comment_body(why.Facts(guard=["jsdom: unknown update type none"], head="b" * 40), HUMAN)
+        gh = FakeGh(labels=[why.NEEDS_HUMAN], comments=[bot_comment(old)])
+        with redirect_stdout(io.StringIO()):
+            why.run(REPO, 252, HUMAN, CODEOWNERS, gh)
+        body = gh.writes[0][2]
+        self.assertNotIn("jsdom", body)
+        self.assertIn("label dependencies:needs-human", body)
 
 
 if __name__ == "__main__":
