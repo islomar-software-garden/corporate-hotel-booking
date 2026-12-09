@@ -265,6 +265,23 @@ class RepositoryCodeownersTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(owners_of(path, self.rules), ["@islomar"])
 
+    def test_the_workflow_guard_keeps_its_own_lines(self):
+        # CHB-265: these lines must survive when `/.github/` loses its code owner. A file-level
+        # pattern below the directory line owns the file whatever the directory line says.
+        lines = [line.split() for line in CODEOWNERS.read_text().splitlines() if line and not line.startswith("#")]
+        directory = next(i for i, words in enumerate(lines) if words[0] == "/.github/")
+        for pattern in [
+            "/.github/CODEOWNERS",
+            "/.github/dependabot.yml",
+            "/.github/workflows/workflow-guard.yml",
+            "/scripts/check_workflow_guard.py",
+            "/scripts/rerun_failed_supply_chain.py",
+        ]:
+            with self.subTest(pattern=pattern):
+                index = next(i for i, words in enumerate(lines) if words[0] == pattern)
+                self.assertGreater(index, directory)
+                self.assertEqual(lines[index][1:], ["@islomar"])
+
 
 if __name__ == "__main__":
     unittest.main()

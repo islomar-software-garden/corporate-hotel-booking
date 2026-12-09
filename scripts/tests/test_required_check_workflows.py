@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 RULESET = ROOT / "infra" / "github" / "repository.tf"
 # Workflows whose steps read `github.event.pull_request`: on `merge_group` that payload is absent.
-PR_PAYLOAD_WORKFLOWS = ("dependency-review.yml", "supply-chain.yml", "triage.yml")
+PR_PAYLOAD_WORKFLOWS = ("dependency-review.yml", "supply-chain.yml", "triage.yml", "workflow-guard.yml")
 # Actions that read the pull request payload themselves, without `github.event.pull_request` in the step.
 PR_PAYLOAD_ACTIONS = ("actions/dependency-review-action@",)
 # The workflow of each required check. A new required check fails the first test until it is added here.
@@ -33,6 +33,7 @@ CHECK_WORKFLOWS = {
     "supply-chain": "supply-chain.yml",
     "triage": "triage.yml",
     "dependency-review": "dependency-review.yml",
+    "workflow-guard": "workflow-guard.yml",
 }
 # Workflows outside the required checks that follow the same cancel rule (CHB-234). They have no
 # `merge_group` trigger, so only the cancel tests apply to them.
