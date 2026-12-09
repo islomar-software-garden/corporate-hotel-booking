@@ -1,0 +1,52 @@
+# Keep the "why it waits" comment of a Dependabot PR current when a required check finishes (CHB-264).
+#
+# dependabot-auto-merge.yml writes the comment when the PR opens or gets a new head, before the
+# checks finish. This workflow runs scripts/dependabot_why.py again after each workflow that reports
+# a required check, so a failing check, or the human's approval, shows in the same comment.
+#
+# Why workflow_run: it runs from main, with main's script and CODEOWNERS, and its token can write
+# comments. It checks out main only and reads no PR file. The script reads the PR through the API
+# and acts only on an open Dependabot PR of this repository whose head is the run's head SHA.
+# Only write: the comment, with the job token. No App key, no secret, no environment.
+name: Dependabot why it waits
+
+on:
+  # zizmor flags workflow_run as dangerous. This workflow runs no PR code and trusts only the
+  # head SHA, which GitHub sets; the script checks the PR through the API.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI, Supply chain, Dependency review, Triage]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  explain-wait:
+    if: >-
+      github.repository_id == '1447565814' &&
+      github.event.workflow_run.head_repository.id == github.event.workflow_run.repository.id &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
+      (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_review')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Same group as job explain-wait of dependabot-auto-merge.yml: one writer per PR at a time.
+    # GitHub fills pull_requests for a PR of this repository; the head SHA is the fallback.
+    concurrency:
+      group: dependabot-why-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    permissions:
+      contents: read # checkout of main
+      pull-requests: write # read the PR, its files and reviews; write the comment
+      checks: read # the head commit's check runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Say why the PR waits for the human
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          # The human, not github.repository_owner: an organization owns the repository after CHB-204.
+          HUMAN: islomar
+        run: python3 -I scripts/dependabot_why.py --repo "$REPO" --human "$HUMAN" --head-sha "$HEAD_SHA"

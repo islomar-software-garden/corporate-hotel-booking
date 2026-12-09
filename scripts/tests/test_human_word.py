@@ -58,6 +58,8 @@ IN_FILE = {
     "factory/tests/test_review_plan.py": (r"@owner",),
     # The owners of a CODEOWNERS pattern.
     "scripts/tests/test_codeowners.py": (r"\bowners\b|\bOwners from",),
+    "scripts/codeowners.py": (r"\bowners\b|\bOwners from",),
+    "scripts/dependabot_why.py": (r"\.owners\b",),
     # The display name of a live notification channel: renaming it needs a Terraform apply.
     "infra/gcp/monitoring.tf": (r"display_name = \"chb owner email\"",),
 }
