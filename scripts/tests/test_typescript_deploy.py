@@ -106,6 +106,19 @@ class CloudRunTest(unittest.TestCase):
         self.assertIn("template[0].containers[0].image", block)
         self.assertRegex(block, r"prevent_destroy\s*=\s*true")
 
+    def test_both_services_send_telemetry_to_google_with_their_region(self):
+        # CHB-261: without the endpoint the TypeScript service sends nothing; without the
+        # region, telemetry.googleapis.com rejects every metric point.
+        text = CLOUD_RUN.read_text()
+        for service in ("google_cloud_run_v2_service.chb", "google_cloud_run_v2_service.chb_typescript"):
+            with self.subTest(service=service):
+                block = resource_block(text, service)
+                self.assertRegex(
+                    block,
+                    r'name\s*=\s*"OTEL_EXPORTER_OTLP_ENDPOINT"\s+value\s*=\s*"https://telemetry\.googleapis\.com"',
+                )
+                self.assertRegex(block, r'name\s*=\s*"GOOGLE_CLOUD_REGION"\s+value\s*=\s*var\.region')
+
 
 if __name__ == "__main__":
     unittest.main()

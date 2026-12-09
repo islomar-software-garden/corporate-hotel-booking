@@ -110,8 +110,12 @@ resource "google_cloud_run_v2_service" "chb_typescript" {
     containers {
       image = "us-docker.pkg.dev/cloudrun/container/hello"
 
-      # No OTEL_EXPORTER_OTLP_ENDPOINT yet: the TypeScript exporter has no Google authentication
-      # (backend-typescript/src/telemetry.ts), so traces stay off. Logs go to Cloud Logging from stdout.
+      # Traces and metrics to Google's OTLP endpoint, with the runtime identity's token from the
+      # metadata server (backend-typescript/src/google-auth.ts, CHB-261). Logs go to Cloud Logging from stdout.
+      env {
+        name  = "OTEL_EXPORTER_OTLP_ENDPOINT"
+        value = "https://telemetry.googleapis.com"
+      }
       env {
         name  = "GOOGLE_CLOUD_PROJECT"
         value = var.project_id
