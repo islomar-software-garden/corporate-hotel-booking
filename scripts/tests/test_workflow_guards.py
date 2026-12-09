@@ -19,7 +19,13 @@ GUARDED = (
     "dependabot-why.yml",
 )
 # Workflows that name the human in an `OWNER:` or `HUMAN:` line (CHB-213 added the approved-merge workflow).
-HUMAN_WORKFLOWS = ("supply-chain.yml", "dependabot-approved-merge.yml", "dependabot-auto-merge.yml", "dependabot-why.yml")
+HUMAN_WORKFLOWS = (
+    "supply-chain.yml",
+    "dependabot-approved-merge.yml",
+    "dependabot-auto-merge.yml",
+    "dependabot-why.yml",
+    "workflow-guard.yml",
+)
 GUARD = "github.repository_id == '1447565814'"
 
 

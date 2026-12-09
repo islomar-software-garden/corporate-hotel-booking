@@ -39,7 +39,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-IMAGE_FILES = ("Dockerfile", "allowed-hosts.txt", "egress.py", "init-firewall.sh", "entry.sh")
+IMAGE_FILES = ("Dockerfile", "allowed-hosts.txt", "egress.py", "init-firewall.sh", "entry.sh", "install-actionlint.sh")
 CACHE_VOLUME = "chb-sandbox-cache"
 # The only folders the container may write. Everything else, including the hooks the host runs
 # (factory/, scripts/, .claude/, .devcontainer/, Makefile), is read-only.

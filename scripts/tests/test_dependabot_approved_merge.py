@@ -135,7 +135,7 @@ class RulesetTest(unittest.TestCase):
         self.assertEqual(missing_checks(ruleset(*REQUIRED_CHECKS, "triage")), [])
 
     def test_names_the_checks_main_does_not_require(self):
-        self.assertEqual(missing_checks(ruleset("backend", "frontend")), ["e2e", "supply-chain", "dependency-review"])
+        self.assertEqual(missing_checks(ruleset("backend", "frontend")), ["e2e", "supply-chain", "dependency-review", "workflow-guard"])
 
     def test_the_list_matches_the_safe_update_path(self):
         """dependabot-auto-merge.yml checks the same list before it enables auto-merge. Change both together."""

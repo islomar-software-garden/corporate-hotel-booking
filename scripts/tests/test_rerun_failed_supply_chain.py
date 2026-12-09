@@ -45,30 +45,47 @@ class SelectionTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
-    def call(self, runs, post_error=None):
+    def call(self, runs, post_error=None, extra=()):
         posted = []
+        listed = []
 
         def post(path, token):
             posted.append(path)
             if post_error:
                 raise OSError(post_error)
 
-        argv = ["--repo", "o/r", "--head", HEAD, "--run-id", "2"]
+        argv = ["--repo", "o/r", "--head", HEAD, "--run-id", "2", *extra]
         with (
             mock.patch.dict("os.environ", {"GH_TOKEN": "t"}),
             mock.patch.object(
-                rerun_failed_supply_chain, "github_get", lambda path, token: {"workflow_runs": runs}
+                rerun_failed_supply_chain,
+                "github_get",
+                lambda path, token: listed.append(path) or {"workflow_runs": runs},
             ),
             mock.patch.object(rerun_failed_supply_chain, "github_post", post),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             code = main(argv)
+        self.listed = listed
         return code, posted
 
     def test_reruns_the_failed_pull_request_run(self):
         code, posted = self.call([run(1), run(2, event="pull_request_review")])
         self.assertEqual(code, 0)
         self.assertEqual(posted, ["/repos/o/r/actions/runs/1/rerun-failed-jobs"])
+
+    def test_lists_the_supply_chain_runs_by_default(self):
+        self.call([])
+        self.assertIn("/actions/workflows/supply-chain.yml/runs?", self.listed[0])
+
+    def test_lists_the_runs_of_the_workflow_guard_when_asked(self):
+        # CHB-265: workflow-guard.yml re-runs its own failed runs after the human approves.
+        self.call([], extra=("--workflow", "workflow-guard.yml"))
+        self.assertIn("/actions/workflows/workflow-guard.yml/runs?", self.listed[0])
+
+    def test_refuses_any_other_workflow(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.call([], extra=("--workflow", "deploy.yml"))
 
     def test_nothing_to_rerun(self):
         code, posted = self.call([run(2, event="pull_request_review")])

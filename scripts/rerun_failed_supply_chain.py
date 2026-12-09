@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Re-run the failed `supply-chain` runs of a PR head after a run passes (CHB-184). Stdlib only.
 
+`--workflow workflow-guard.yml` does the same for the `workflow-guard` check (CHB-265).
+
 The `supply-chain` check fails on `pull_request` when a PR changes a supply-chain file and the
 human has not approved. The human's approval starts a `pull_request_review` run that passes, but
 the earlier failed run stays on the head commit and keeps the required check red. The agent's
@@ -10,7 +12,7 @@ A re-run evaluates the live reviews again (check_supply_chain.py reads them from
 passes only while the human's latest deciding review approves the head. A PR without that approval
 never reaches this script: its run fails first.
 
-Usage: rerun_failed_supply_chain.py --repo OWNER/NAME --head SHA --run-id ID
+Usage: rerun_failed_supply_chain.py --repo OWNER/NAME --head SHA --run-id ID [--workflow FILE]
 Environment: GH_TOKEN, a token with `actions: write`.
 Exit codes: 0 done (a failed re-run request only warns), 2 configuration or API error.
 """
@@ -29,6 +31,8 @@ import check_supply_chain  # noqa: E402
 from check_supply_chain import API
 
 WORKFLOW_FILE = "supply-chain.yml"
+# The workflows whose review runs re-run their own failed runs. Only these: the token can re-run any workflow.
+WORKFLOW_FILES = (WORKFLOW_FILE, "workflow-guard.yml")
 EVENTS = ("pull_request", "pull_request_review")
 
 
@@ -66,12 +70,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--repo", required=True)
     parser.add_argument("--head", required=True)
     parser.add_argument("--run-id", required=True, type=int)
+    parser.add_argument("--workflow", default=WORKFLOW_FILE, choices=WORKFLOW_FILES)
     args = parser.parse_args(argv)
     token = os.environ.get("GH_TOKEN", "")
     if not token:
         print("::error::GH_TOKEN is not set")
         return 2
-    path = f"/repos/{args.repo}/actions/workflows/{WORKFLOW_FILE}/runs?head_sha={args.head}&per_page=100"
+    path = f"/repos/{args.repo}/actions/workflows/{args.workflow}/runs?head_sha={args.head}&per_page=100"
     try:
         body = github_get(path, token)
         runs = body["workflow_runs"] if isinstance(body, dict) else []

@@ -32,3 +32,11 @@
 /.github/workflows/supply-chain.yml  @islomar
 /scripts/check_supply_chain.py       @islomar
 /scripts/rerun_failed_supply_chain.py @islomar
+
+# The required check `workflow-guard` takes the code owner's place for `.github/` (CHB-265).
+# These files stay owned when the `/.github/` line above goes: the check, its script, its
+# re-run script (listed above), this file and Dependabot's settings (cooldown, ignore rules).
+/.github/CODEOWNERS                    @islomar
+/.github/dependabot.yml                @islomar
+/.github/workflows/workflow-guard.yml  @islomar
+/scripts/check_workflow_guard.py       @islomar
