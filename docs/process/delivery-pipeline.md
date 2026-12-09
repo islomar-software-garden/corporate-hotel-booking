@@ -32,7 +32,8 @@ flowchart TD
     queue["Merge queue (merge_group)<br/>ci.yml again on the latest main"]
     merge["Squash merge into main"]
     cimain["ci.yml on main<br/>every job"]
-    deploy["deploy.yml (Deploy)<br/>deploy, then smoke, then record"]
+    deploy["deploy.yml (Deploy)<br/>gate, then deploy, then smoke, then record"]
+    infra["infra-apply.yml (Infra apply)<br/>plan, then apply after the human's approval"]
     run[("Cloud Run service chb")]
 
     pr --> ci
@@ -51,6 +52,9 @@ flowchart TD
     merge --> push
     push --> cimain
     cimain -- "workflow_run, CI succeeded on a push" --> deploy
+    push -- "infra/gcp changed" --> infra
+    infra -- "workflow_run, apply succeeded: deploy the head of main" --> deploy
+    infra -. "infra/gcp of the commit not applied yet: the gate fails" .-> deploy
     deploy --> run
 ```
 
@@ -67,7 +71,13 @@ flowchart TD
   A change to a manifest, lockfile, image or runtime pin passes only when every commit is Dependabot's, or the human approved it.
   That lets safe Dependabot updates merge without a person, and makes a hand-made dependency change wait for the human.
   See [ADR-ebe6](../decisions/ADR-ebe6-unattended-dependency-updates.md).
-- `deploy.yml`: merged is not done. The smoke job proves that the live app runs the new commit and works, by checking `/api/health` and running Playwright against the live URL.
+- `infra-apply.yml`: a merged `infra/gcp` change reaches Google Cloud only after the human approves the apply ([CHB-252](https://islomar.atlassian.net/browse/CHB-252), [ADR-48ca](../decisions/ADR-48ca-ci-applies-infra-gcp-behind-approval.md)).
+- `deploy.yml`: merged is not done.
+  Its `gate` job deploys a commit only when `infra/gcp` at that commit equals `infra/gcp` at the latest successful `infra-apply` deployment
+  ([CHB-253](https://islomar.atlassian.net/browse/CHB-253), `scripts/deploy_gate.py`). Otherwise it fails at once and names the apply to approve.
+  A commit with no infra change also waits for an earlier infra change that is not applied, because it carries that change's code.
+  When an "Infra apply" run succeeds, `deploy.yml` starts again and deploys the head of `main`, so the held-back code ships with no re-run by hand.
+  The smoke job proves that the live app runs the new commit and works, by checking `/api/health` and running Playwright against the live URL.
   The record job writes when each release happened and what it carried, so delivery speed and failure rate can be measured
   ([CHB-74](https://islomar.atlassian.net/browse/CHB-74)). See [ADR-d5e6](../decisions/ADR-d5e6-deploy-on-cloud-run.md).
 
