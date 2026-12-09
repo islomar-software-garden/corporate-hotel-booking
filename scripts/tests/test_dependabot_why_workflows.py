@@ -75,7 +75,9 @@ class WorkflowRunTest(unittest.TestCase):
             )
             if jobs & required and "pull_request" in text:
                 reporting.add(re.search(r"^name: (.+)$", text, re.MULTILINE)[1].strip())
-        self.assertGreaterEqual(len(reporting), 4, reporting)
+        # Heuristic: a job key or a job-level `name:` equal to a required check, in a workflow that runs
+        # on pull requests. A check named another way would be missed, so the expected set is pinned too.
+        self.assertEqual(reporting, {"CI", "Supply chain", "Dependency review", "Triage"})
         self.assertLessEqual(reporting, listened)
 
     def test_both_workflows_share_one_concurrency_group_per_pr(self):

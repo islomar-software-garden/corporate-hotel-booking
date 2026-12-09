@@ -190,8 +190,10 @@ def failing_checks(runs: Sequence[dict[str, Any]], required: Sequence[str]) -> l
             results.setdefault(str(run["name"]), []).append(run)
     found = []
     for name, named in sorted(results.items()):
+        # One rule for every outcome: a name fails when one of its runs failed and none succeeded
+        # (a re-run that passed replaces a failed or cancelled run).
         conclusions = {str(run.get("conclusion")) for run in named}
-        if conclusions & FAILED or (conclusions & REPLACEABLE and "success" not in conclusions):
+        if conclusions & (FAILED | REPLACEABLE) and "success" not in conclusions:
             failed = next(run for run in named if str(run.get("conclusion")) in FAILED | REPLACEABLE)
             found.append((name, str(failed.get("html_url", ""))))
     return found
@@ -238,7 +240,13 @@ class Classified:
     auto_merge_off: bool
 
 
-def gather(repo: str, number: int, human: str, codeowners: str, gh: Gh, classified: Classified | None) -> tuple[Facts, dict[str, Any] | None] | None:
+def _check_runs(gh: Gh, repo: str, head: str) -> list[dict[str, Any]]:
+    return [run for page in _pages(gh, f"repos/{repo}/commits/{head}/check-runs?per_page=100") for run in (page or {}).get("check_runs") or []]
+
+
+def gather(
+    repo: str, number: int, human: str, codeowners: str, gh: Gh, *, classified: Classified | None
+) -> tuple[Facts, dict[str, Any] | None] | None:
     """The facts and the existing comment; None when the PR is not an open Dependabot PR."""
     pr = gh(["api", f"repos/{repo}/pulls/{number}"])
     if pr.get("state") != "open" or (pr.get("user") or {}).get("login") != DEPENDABOT:
@@ -247,20 +255,21 @@ def gather(repo: str, number: int, human: str, codeowners: str, gh: Gh, classifi
     labels = {str(label.get("name")) for label in pr.get("labels") or []}
     files = [str(item.get("filename")) for item in _list(gh, f"repos/{repo}/pulls/{number}/files?per_page=100")]
     reviews = _list(gh, f"repos/{repo}/pulls/{number}/reviews?per_page=100")
-    runs = [run for page in _pages(gh, f"repos/{repo}/commits/{head}/check-runs?per_page=100") for run in (page or {}).get("check_runs") or []]
+    runs = _check_runs(gh, repo, head)
     comment = own_comment(_list(gh, f"repos/{repo}/issues/{number}/comments?per_page=100"))
     if classified is not None:
         guard, auto_merge_off = list(classified.guard), classified.auto_merge_off
     else:
         guard = (carried_guard(comment, head) or ["no known update type (label dependencies:needs-human)"]) if NEEDS_HUMAN in labels else []
         auto_merge_off = not pr.get("auto_merge")
+    human_approved = owner_approved_head(reviews, human, head)
     required = required_checks(repo, gh)
-    if guard:
-        required.discard("supply-chain")  # it fails because of the guard, named in its own section
+    if guard and not human_approved:
+        required.discard("supply-chain")  # it fails because of the guard, shown in its own section
     facts = Facts(
         files=files,
         codeowners=codeowners,
-        human_approved=owner_approved_head(reviews, human, head),
+        human_approved=human_approved,
         head=head,
         guard=guard,
         auto_merge_off=auto_merge_off,
@@ -271,7 +280,7 @@ def gather(repo: str, number: int, human: str, codeowners: str, gh: Gh, classifi
 
 def run(repo: str, number: int, human: str, codeowners: str, gh: Gh, classified: Classified | None = None, dry_run: bool = False) -> int:
     try:
-        found = gather(repo, number, human, codeowners, gh, classified)
+        found = gather(repo, number, human, codeowners, gh, classified=classified)
     except (GhError, KeyError, TypeError, ValueError, AttributeError) as error:
         print(f"::error::Could not read #{number}: {error}")
         return 1

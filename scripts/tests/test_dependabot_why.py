@@ -221,6 +221,17 @@ class FailingCheckTest(unittest.TestCase):
         self.assertIn("- `e2e`: e", body)
         self.assertNotIn("`supply-chain`:", body)
 
+    def test_after_the_approval_a_failing_supply_chain_counts_again(self):
+        approval = {"user": {"login": HUMAN}, "state": "APPROVED", "commit_id": HEAD}
+        runs = [{"name": "supply-chain", "conclusion": "failure", "html_url": "s"}]
+        gh = FakeGh(labels=[why.NEEDS_HUMAN], reviews=[approval], runs=runs, auto_merge={"merge_method": "squash"})
+        run(gh, classified=None)
+        self.assertIn("- `supply-chain`: s", gh.writes[0][2])
+
+    def test_a_failed_run_replaced_by_a_success_does_not_count(self):
+        runs = [{"name": "e2e", "conclusion": "failure"}, {"name": "e2e", "conclusion": "success"}]
+        self.assertEqual(why.failing_checks(runs, REQUIRED), [])
+
     def test_a_cancelled_run_replaced_by_a_success_does_not_count(self):
         runs = [{"name": "frontend", "conclusion": "cancelled"}, {"name": "frontend", "conclusion": "success"}]
         self.assertEqual(why.failing_checks(runs, REQUIRED), [])
