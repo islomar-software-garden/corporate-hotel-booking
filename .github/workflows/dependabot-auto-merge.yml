@@ -190,4 +190,10 @@ jobs:
           AUTO_MERGE: ${{ needs.classify-dependabot-update.outputs.auto-merge }}
           # The human, not github.repository_owner: an organization owns the repository after CHB-204.
           HUMAN: islomar
-        run: python3 -I scripts/dependabot_why.py --repo "$REPO" --human "$HUMAN" --pr "$PR" --classified
+        # A PR whose base predates CHB-264 has no script: skip until Dependabot rebases it.
+        run: |
+          if [ ! -f scripts/dependabot_why.py ]; then
+            echo "::notice::The base commit has no scripts/dependabot_why.py (before CHB-264). No comment."
+            exit 0
+          fi
+          python3 -I scripts/dependabot_why.py --repo "$REPO" --human "$HUMAN" --pr "$PR" --classified

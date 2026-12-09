@@ -49,6 +49,7 @@ class AutoMergeExplainJobTest(unittest.TestCase):
                 self.assertIn(f"needs.classify-dependabot-update.outputs.{output} }}}}", self.job)
                 self.assertRegex(self.text, rf"\n      {output}: \$\{{\{{ steps\.")
         self.assertIn("scripts/dependabot_why.py --repo \"$REPO\" --human \"$HUMAN\" --pr \"$PR\" --classified", self.job)
+        self.assertIn("if [ ! -f scripts/dependabot_why.py ]; then", self.job)
 
     def test_the_unsafe_branch_writes_the_reasons_output(self):
         self.assertIn('echo "reasons<<$delimiter"', self.text)

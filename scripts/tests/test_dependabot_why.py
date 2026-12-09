@@ -232,6 +232,15 @@ class FailingCheckTest(unittest.TestCase):
         runs = [{"name": "e2e", "conclusion": "failure"}, {"name": "e2e", "conclusion": "success"}]
         self.assertEqual(why.failing_checks(runs, REQUIRED), [])
 
+    def test_the_latest_run_decides(self):
+        success_then_failure = [
+            {"id": 2, "name": "e2e", "conclusion": "failure", "html_url": "late"},
+            {"id": 1, "name": "e2e", "conclusion": "success", "html_url": "early"},
+        ]
+        self.assertEqual(why.failing_checks(success_then_failure, REQUIRED), [("e2e", "late")])
+        failure_then_success = [{"id": 3, "name": "e2e", "conclusion": "success"}, {"id": 1, "name": "e2e", "conclusion": "failure"}]
+        self.assertEqual(why.failing_checks(failure_then_success, REQUIRED), [])
+
     def test_a_cancelled_run_replaced_by_a_success_does_not_count(self):
         runs = [{"name": "frontend", "conclusion": "cancelled"}, {"name": "frontend", "conclusion": "success"}]
         self.assertEqual(why.failing_checks(runs, REQUIRED), [])

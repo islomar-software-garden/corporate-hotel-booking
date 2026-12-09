@@ -57,7 +57,7 @@ GUARD_DATA = re.compile(r"<!-- chb-dependabot-guard ([0-9a-f]{40}|-) (\[.*?\]) -
 COMMENTER = "github-actions[bot]"
 NEEDS_HUMAN = "dependencies:needs-human"
 FAILED = {"failure", "timed_out", "action_required", "startup_failure"}
-REPLACEABLE = {"cancelled", "stale"}  # failed, unless another run of the same name succeeded
+REPLACEABLE = {"cancelled", "stale"}  # block the merge too when they are the latest run of a name
 MAX_TEXT = 200
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -190,12 +190,11 @@ def failing_checks(runs: Sequence[dict[str, Any]], required: Sequence[str]) -> l
             results.setdefault(str(run["name"]), []).append(run)
     found = []
     for name, named in sorted(results.items()):
-        # One rule for every outcome: a name fails when one of its runs failed and none succeeded
-        # (a re-run that passed replaces a failed or cancelled run).
-        conclusions = {str(run.get("conclusion")) for run in named}
-        if conclusions & (FAILED | REPLACEABLE) and "success" not in conclusions:
-            failed = next(run for run in named if str(run.get("conclusion")) in FAILED | REPLACEABLE)
-            found.append((name, str(failed.get("html_url", ""))))
+        # GitHub judges a required check by its latest run: the highest id (ids grow with time), then
+        # the later position in the answer.
+        _, latest = max(enumerate(named), key=lambda pair: (int(pair[1].get("id") or 0), pair[0]))
+        if str(latest.get("conclusion")) in FAILED | REPLACEABLE:
+            found.append((name, str(latest.get("html_url", ""))))
     return found
 
 
