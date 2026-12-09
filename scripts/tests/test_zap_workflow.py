@@ -6,6 +6,8 @@ The test reads the file as text: `python3 -I` has no YAML parser.
 """
 
 import re
+import subprocess
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -52,6 +54,20 @@ class ZapWorkflowTest(unittest.TestCase):
         self.assertIn("-c rules.tsv", self.zap)
         self.assertIn("python3 -I scripts/zap_alerts.py", self.zap)
         self.assertIn('--summary "$GITHUB_STEP_SUMMARY"', self.zap)
+
+    def test_the_scan_step_fails_when_zap_does_not_complete(self):
+        # The step's own shell, from `rc=0` to `esac`, with a stub docker that exits with the code.
+        block = re.search(r"(?ms)^          rc=0\n.*?^          esac\n", self.zap)
+        self.assertIsNotNone(block, "the scan step keeps ZAP's exit code in rc")
+        script = textwrap.dedent(block.group(0))
+        for code, fails in ((0, False), (1, False), (2, False), (3, True), (125, True)):
+            with self.subTest(code=code):
+                run = subprocess.run(
+                    ["bash", "-e", "-c", f"docker() {{ return {code}; }}\n{script}"],
+                    capture_output=True, text=True, check=False, timeout=10,
+                )
+                self.assertEqual(run.returncode != 0, fails, run.stdout + run.stderr)
+                self.assertIn(f"ZAP exited {code}", run.stdout)
 
     def test_the_report_is_kept_for_14_days(self):
         self.assertRegex(self.zap, r"uses: actions/upload-artifact@[0-9a-f]{40} ")

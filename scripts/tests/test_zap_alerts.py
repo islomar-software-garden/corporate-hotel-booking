@@ -96,6 +96,17 @@ class ZapAlertsTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn("line 2", err)
 
+    def test_a_rule_listed_twice_is_refused_with_its_line(self):
+        self.rules.write_text("10015\tFAIL\t(Cache)\n10015\tWARN\t(Cache)\tr\n", encoding="utf-8")
+        code, _, err = self.judge(report(alert("10015", "Cache")))
+        self.assertEqual(code, 1)
+        self.assertIn("line 2", err)
+        self.assertIn("listed twice", err)
+
+    def test_a_pipe_in_an_alert_keeps_the_summary_table_intact(self):
+        _, summary, _ = self.judge(report(alert("10015", "Cache | Control")))
+        self.assertIn("| 10015 | Cache \\| Control | Low (Medium) | 1 | WARN |", summary)
+
     def test_an_out_of_scope_line_is_accepted_and_judges_nothing(self):
         self.rules.write_text("*\tOUTOFSCOPE\t.*\\.js\n10015\tWARN\t(Cache)\treviewed\n", encoding="utf-8")
         self.assertEqual(self.judge(report(alert("10015", "Cache")))[0], 0)

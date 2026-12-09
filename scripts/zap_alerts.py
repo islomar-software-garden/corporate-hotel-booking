@@ -44,8 +44,14 @@ def read_rules(text: str) -> dict[str, tuple[str, str]]:
         reason = fields[3].strip() if len(fields) > 3 else ""
         if action in ALLOWED and not reason:
             raise RulesError(f"line {number}: rule {rule} is {action} without a reason (fourth column)")
+        if rule in rules:
+            raise RulesError(f"line {number}: rule {rule} is listed twice")
         rules[rule] = (action, reason)
     return rules
+
+
+def _cell(value: object) -> str:
+    return str(value).replace("|", "\\|")
 
 
 def alerts(report: dict) -> list[dict]:
@@ -65,7 +71,8 @@ def summary(found: list[dict], rules: dict[str, tuple[str, str]]) -> str:
     lines = ["## ZAP baseline", "", "| Rule | Alert | Risk | Count | Verdict |", "|---|---|---|---|---|"]
     for alert in sorted(found, key=lambda a: (verdict(a, rules) in ALLOWED, str(a.get("pluginid")))):
         lines.append(
-            f"| {alert.get('pluginid')} | {alert.get('name')} | {alert.get('riskdesc')} | {alert.get('count')} | {verdict(alert, rules)} |"
+            f"| {_cell(alert.get('pluginid'))} | {_cell(alert.get('name'))} | {_cell(alert.get('riskdesc'))}"
+            f" | {_cell(alert.get('count'))} | {verdict(alert, rules)} |"
         )
     return "\n".join(lines) + "\n"
 

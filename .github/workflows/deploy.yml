@@ -253,10 +253,15 @@ jobs:
           # ZAP runs as its own user in the container: the output folder must be writable by it.
           mkdir -p "$RUNNER_TEMP/zap" && chmod 777 "$RUNNER_TEMP/zap"
           cp .zap/rules.tsv "$RUNNER_TEMP/zap/rules.tsv"
-          # -I: a WARN does not fail here; zap_alerts.py decides. Exit 1 (a FAIL rule) and 3 (ZAP
-          # failed) also leave the verdict to the next step, which fails without a report.
+          # -I: a WARN does not fail here. Exit 0, 1 (a FAIL rule) and 2 (a WARN) leave the verdict to
+          # zap_alerts.py in the next step. Any other code (3: ZAP failed) fails this step.
+          rc=0
           docker run --rm -v "$RUNNER_TEMP/zap:/zap/wrk:rw" "$ZAP_IMAGE" \
-            zap-baseline.py -t "$APP_URL" -c rules.tsv -J report.json -r report.html -I -s || echo "ZAP exited $?"
+            zap-baseline.py -t "$APP_URL" -c rules.tsv -J report.json -r report.html -I -s || rc=$?
+          case "$rc" in
+            0|1|2) echo "ZAP exited $rc" ;;
+            *) echo "::error::ZAP exited $rc: the scan did not complete"; exit "$rc" ;;
+          esac
       - name: Alerts against .zap/rules.tsv
         run: python3 -I scripts/zap_alerts.py "$RUNNER_TEMP/zap/report.json" .zap/rules.tsv --summary "$GITHUB_STEP_SUMMARY"
       - name: Keep the report
