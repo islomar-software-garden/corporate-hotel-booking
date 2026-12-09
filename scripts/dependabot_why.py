@@ -42,7 +42,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -108,7 +108,8 @@ def sections(facts: Facts) -> list[str]:
             f"{lines}\n\n"
             "You: read the diff and approve the pull request."
         )
-    if facts.guard and not facts.human_approved:
+    guard_shown = bool(facts.guard) and not facts.human_approved
+    if guard_shown:
         lines = "\n".join(f"- `{clean(reason)}`" for reason in facts.guard)
         found.append(
             "**Unknown update type.** The guard of `dependabot-auto-merge.yml` and `update_risks` in "
@@ -126,7 +127,6 @@ def sections(facts: Facts) -> list[str]:
             "You: nothing, unless the fix needs your decision. An agent fixes it and adds the test that was missing "
             "(human decision 2026-12-08). To speed it up, ask an agent to fix this pull request."
         )
-    guard_shown = facts.guard and not facts.human_approved
     if facts.auto_merge_off and not guard_shown:
         found.append(
             "**Auto-merge is off.** Nothing merges this pull request on its own: the agent's GitHub App, the `main` "
@@ -279,6 +279,10 @@ def run(repo: str, number: int, human: str, codeowners: str, gh: Gh, classified:
         print(f"#{number} is not an open Dependabot pull request: no comment.")
         return 0
     facts, comment = found
+    if classified is None and comment is None and not sections(replace(facts, auto_merge_off=False)):
+        # Auto-merge alone starts no comment after the classify job: that job may still be turning it on.
+        print(f"#{number}: only auto-merge is off, and no comment exists yet. No comment.")
+        return 0
     body = comment_body(facts, human)
     if body is None:
         if comment is None:

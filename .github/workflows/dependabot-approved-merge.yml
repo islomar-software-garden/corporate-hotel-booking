@@ -119,3 +119,31 @@ jobs:
         run: |
           gh pr merge "$PR" --repo "$REPO" --auto --squash --match-head-commit "$HEAD_SHA"
           gh pr edit "$PR" --repo "$REPO" --add-label "dependencies:auto-merge" || echo "::warning::label missing in the repository"
+
+  explain-wait:
+    # CHB-264: after `enable`, write the "why it waits" comment again, so its last state follows the
+    # approval and the auto-merge that `enable` turned on. Same script and group as dependabot-why.yml.
+    needs: [resolve, enable]
+    if: always() && needs.resolve.outputs.number != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: dependabot-why-${{ needs.resolve.outputs.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read # checkout of main
+      pull-requests: write # read the PR, its files and reviews; write the comment
+      checks: read # the head commit's check runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Say why the PR waits for the human
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ needs.resolve.outputs.number }}
+          # The human, not github.repository_owner: an organization owns the repository after CHB-204.
+          HUMAN: islomar
+        run: python3 -I scripts/dependabot_why.py --repo "$REPO" --human "$HUMAN" --pr "$PR"

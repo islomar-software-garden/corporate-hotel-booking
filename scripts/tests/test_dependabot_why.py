@@ -137,16 +137,22 @@ class AutoMergeTest(unittest.TestCase):
         self.assertIn("merge by hand", gh.writes[0][2])
 
     def test_after_the_classify_job_auto_merge_is_read_from_the_pr(self):
-        off = FakeGh()
+        existing = [bot_comment(why.MARKER + "\nold text")]
+        off = FakeGh(comments=existing)
         run(off, classified=None)
         self.assertIn("**Auto-merge is off.**", off.writes[0][2])
-        on = FakeGh(auto_merge={"merge_method": "squash"})
+        on = FakeGh(comments=existing, auto_merge={"merge_method": "squash"})
         run(on, classified=None)
-        self.assertEqual(on.writes, [])
+        self.assertIn("Nothing on this pull request waits", on.writes[0][2])
+
+    def test_a_check_finishing_before_the_classify_job_starts_no_comment(self):
+        gh = FakeGh()  # auto-merge not on yet, no comment yet
+        run(gh, classified=None)
+        self.assertEqual(gh.writes, [])
 
     def test_an_approved_needs_human_update_without_auto_merge_still_waits(self):
         approval = {"user": {"login": HUMAN}, "state": "APPROVED", "commit_id": HEAD}
-        gh = FakeGh(labels=[why.NEEDS_HUMAN], reviews=[approval])
+        gh = FakeGh(labels=[why.NEEDS_HUMAN], reviews=[approval], comments=[bot_comment(why.MARKER + "\nold text")])
         run(gh, classified=None)
         body = gh.writes[0][2]
         self.assertIn("**Auto-merge is off.**", body)
@@ -272,7 +278,7 @@ class MainTest(unittest.TestCase):
         self.assertNotIn("Auto-merge is off", gh.writes[0][2])
 
     def test_a_head_sha_finds_the_pull_request(self):
-        gh = FakeGh()
+        gh = FakeGh(files=[".github/workflows/ci.yml"])
         code, _ = self.call(["--repo", REPO, "--human", HUMAN, "--head-sha", HEAD], gh)
         self.assertEqual(code, 0)
         self.assertEqual(gh.writes[0][1], f"repos/{REPO}/issues/252/comments")

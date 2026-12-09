@@ -90,5 +90,18 @@ class WorkflowRunTest(unittest.TestCase):
         self.assertIn("cancel-in-progress: false", self.text)
 
 
+
+class ApprovedMergeExplainJobTest(unittest.TestCase):
+    """After the human's approval, the comment is written last, once auto-merge is on (CHB-264 review)."""
+
+    def test_it_runs_after_enable_and_shares_the_group(self):
+        job = job_block((WORKFLOWS / "dependabot-approved-merge.yml").read_text(encoding="utf-8"), "explain-wait")
+        self.assertIn("needs: [resolve, enable]", job)
+        self.assertIn("if: always() && needs.resolve.outputs.number != ''", job)
+        self.assertIn("group: dependabot-why-${{ needs.resolve.outputs.number }}", job)
+        self.assertIn("ref: ${{ github.sha }}", job)
+        self.assertIn("persist-credentials: false", job)
+        self.assertIn('scripts/dependabot_why.py --repo "$REPO" --human "$HUMAN" --pr "$PR"', job)
+
 if __name__ == "__main__":
     unittest.main()
