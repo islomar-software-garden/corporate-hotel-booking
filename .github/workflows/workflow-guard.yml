@@ -1,0 +1,92 @@
+# Required check `workflow-guard`: takes the code owner's place for `.github/` (CHB-265).
+# Design: docs/decisions/ADR-ebe6-unattended-dependency-updates.md, logic in
+# scripts/check_workflow_guard.py.
+#
+# A PR that changes a file under `.github/` passes only if it is a Dependabot GitHub Actions update
+# that moves pinned actions of allowed publishers to a tag that points to the new SHA, released at
+# least 7 days ago, and changes no other line; or the human approved the head. Any other PR passes
+# with "No .github/ file changed": a required check must report on every PR.
+#
+# The workflow and the script run from the PR's merge commit. CODEOWNERS keeps both files, the
+# CODEOWNERS file itself and the re-run script owned, so a PR that weakens them needs the human.
+#
+# Triggers, concurrency and `merge_group` copy supply-chain.yml (CHB-184, CHB-219, CHB-224): read the
+# reasons there. A review run that passes re-runs the failed runs of the same head
+# (scripts/rerun_failed_supply_chain.py --workflow workflow-guard.yml).
+name: Workflow guard
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  pull_request_review:
+    types: [submitted, dismissed]
+  merge_group:
+
+permissions: {}
+
+concurrency:
+  group: workflow-guard-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}-edited-${{ github.event.action == 'edited' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
+
+jobs:
+  workflow-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # commits and reviews of the PR
+      actions: write # re-run failed runs of the same head after an approval
+      checks: read # on merge_group, the check runs of the queued PR's head
+    steps:
+      # A merge group passes only if the queued PR's own `workflow-guard` check runs passed. The script
+      # comes from the tip of main (base_ref): no queued PR can change the code that checks it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'merge_group'
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.merge_group.base_ref }}
+      - name: Merge queue (the queued PR's own check passed)
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+        run: python3 -I scripts/check_queued_pr.py --repo "$REPO" --head-ref "$HEAD_REF" --base-ref "$BASE_REF" --check workflow-guard
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'merge_group'
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the check diffs the PR head against the base branch
+      - name: Fetch the PR head and base (the merge ref can lag behind the event)
+        if: github.event_name != 'merge_group'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          for sha in "$HEAD_SHA" "$BASE_SHA"; do
+            git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --no-tags origin "$sha"
+          done
+      - name: .github/ changes need a safe Dependabot Actions update or the human
+        if: github.event_name != 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # The human, not github.repository_owner: an organization owns the repository.
+          HUMAN: islomar
+        run: >-
+          python3 -I scripts/check_workflow_guard.py
+          --repo "$REPO" --pr "$PR" --base "$BASE_SHA" --head "$HEAD_SHA" --owner "$HUMAN"
+      - name: Re-run the failed runs of this head (the approval makes them pass)
+        if: success() && github.event_name == 'pull_request_review'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: >-
+          python3 -I scripts/rerun_failed_supply_chain.py
+          --repo "$REPO" --head "$HEAD_SHA" --run-id "$RUN_ID" --workflow workflow-guard.yml

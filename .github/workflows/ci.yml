@@ -96,7 +96,14 @@ jobs:
       - run: uv sync --locked
       # CHB-189: zizmor on .github/workflows/, the same make target as `make check`. It runs in this
       # required job so a finding blocks the merge. Docs-only PRs skip it: they cannot change .github/.
-      - name: zizmor (workflow scan)
+      # CHB-265: actionlint, pinned by SHA-256 in the script, for the same make target.
+      - name: Install actionlint
+        working-directory: .
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          .devcontainer/install-actionlint.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: zizmor and actionlint (workflow scan)
         working-directory: .
         run: make check-workflows
       - name: Unit tests of the scripts and the factory

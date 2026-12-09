@@ -56,6 +56,15 @@ class CheckWorkflowsTest(unittest.TestCase):
         self.assertNotRegex(output, r"(?m)^(error|warning)\[")
         self.assertIn("1 ignored", output)  # the low finding exists, below the threshold
 
+    def test_an_actionlint_error_fails_the_check(self) -> None:
+        """CHB-265: actionlint runs after zizmor and its findings fail the check."""
+        result = check_workflows(FIXTURES / "actionlint-only.yml")
+        output = plain(result)
+
+        self.assertNotEqual(result.returncode, 0, output)
+        self.assertIn('"missing-job"', output)
+        self.assertIn("[job-needs]", output)
+
     def test_a_workflows_variable_in_the_environment_does_not_move_the_scan(self) -> None:
         """Only the command line may point the scan elsewhere: a stray shell variable must not."""
         result = subprocess.run(

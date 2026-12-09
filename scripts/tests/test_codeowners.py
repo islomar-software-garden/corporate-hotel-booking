@@ -265,6 +265,23 @@ class RepositoryCodeownersTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(owners_of(path, self.rules), ["@islomar"])
 
+    def test_the_workflow_guard_files_keep_the_owner_without_the_github_line(self):
+        # CHB-265: these files must stay owned when `/.github/` loses its code owner (PR 2).
+        # The test reads CODEOWNERS as it is and without that line, so it holds in both states.
+        text = CODEOWNERS.read_text()
+        without = "\n".join(line for line in text.splitlines() if line.split()[:1] != ["/.github/"])
+        for rules in (self.rules, parse(without)):
+            for path in [
+                ".github/CODEOWNERS",
+                ".github/dependabot.yml",
+                ".github/workflows/workflow-guard.yml",
+                "scripts/check_workflow_guard.py",
+                "scripts/rerun_failed_supply_chain.py",
+                ".devcontainer/install-actionlint.sh",
+            ]:
+                with self.subTest(path=path, github_line=rules is self.rules):
+                    self.assertEqual(owners_of(path, rules), ["@islomar"])
+
 
 if __name__ == "__main__":
     unittest.main()

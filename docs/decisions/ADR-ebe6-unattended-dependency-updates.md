@@ -12,6 +12,7 @@
     - [Installs from the lockfile only](#installs-from-the-lockfile-only)
     - [Auto-merge (`.github/workflows/dependabot-auto-merge.yml`)](#auto-merge-githubworkflowsdependabot-auto-mergeyml)
     - [Supply-chain check instead of code-owner review (CHB-90)](#supply-chain-check-instead-of-code-owner-review-chb-90)
+    - [Workflow-guard check instead of code-owner review for `.github/` (CHB-265)](#workflow-guard-check-instead-of-code-owner-review-for-github-chb-265)
   - [Consequences](#consequences)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -251,14 +252,59 @@ Consequences:
 - Nobody but Dependabot can push to a Dependabot branch. "Update branch" fails there too.
   To refresh a Dependabot PR, comment `@dependabot rebase`. To change one, close it and open a new PR from another branch.
 - Deletion stays open: deleting a branch cannot forge a commit, and `delete_branch_on_merge` must still remove merged Dependabot branches.
-- GitHub Actions bumps change `.github/workflows/`, which stays in CODEOWNERS. They keep needing the human.
-  Next step, after CHB-86 removes `workflows: write` from the agent App: move `/.github/workflows/` out of CODEOWNERS and add it to the script's supply-chain set.
-  Without that second part, Actions pins lose all protection.
+- GitHub Actions bumps change `.github/workflows/`. Until CHB-265 they needed the human as code owner. See the next section.
 - First real run, on PR #115 itself (2026-11-13): the re-run step failed with `ModuleNotFoundError: No module named 'check_supply_chain'`.
   `python3 -I` leaves the script's folder off `sys.path`. Fixed in the same PR, with a test that starts the script the way the workflow does.
 - Unverified: the re-run step on a real PR after that fix.
   Test it on the first human-approved supply-chain PR after CHB-184 merges: the merge box must turn green after the approval, without a manual re-run.
 - Human-authored PRs cannot pass through human approval, because GitHub blocks self-approval. The ruleset's required approval blocks them anyway.
+
+### Workflow-guard check instead of code-owner review for `.github/` (CHB-265)
+
+The human decided on 2026-12-09 that Dependabot GitHub Actions updates merge without them when checks give enough confidence.
+CODEOWNERS cannot exempt one author, so the required check `workflow-guard` takes the code owner's place for `.github/`.
+Workflow `.github/workflows/workflow-guard.yml`, script `scripts/check_workflow_guard.py`.
+
+A PR passes when it changes nothing under `.github/`, when the human approved its head, or when all of these hold:
+
+- Dependabot opened it on a `dependabot/github_actions/` branch, and every commit is Dependabot's, signed by GitHub.
+- Every changed file is a modified workflow or composite `action.yml` with the same file mode.
+- Every changed line is a `uses: owner/repo[/path]@<SHA> # <tag>` line, replaced by the same line with another SHA and tag.
+  No other line, no new action, no new step form.
+- The publisher is on the allow list: `actions`, `github`, `dependabot`, `docker`, `google-github-actions`, `astral-sh`.
+- The tag exists in the action's repository and points to the new SHA (`git/ref/tags/<tag>`, annotated tags followed).
+  A commit that exists only in a fork has no tag there, so this also rules out impostor commits.
+- The tag's GitHub release was published at least 7 days ago (`published_at`).
+
+zizmor and actionlint scan every workflow in the required `backend` job (`make check-workflows`).
+
+Rollout is expand/contract:
+
+1. Merge the check (#259). Watch it on real PRs while it blocks nothing: no ruleset requires it yet.
+2. A later PR makes it required in `infra/github` (the human applies it)
+   and adds it to the checks the auto-merge workflows wait for (`dependabot-auto-merge.yml`, `scripts/dependabot_approved_merge.py`).
+3. Remove the `/.github/` code owner line. Not before the open question below has an answer.
+
+These files keep their own code-owner lines, below the directory line:
+`.github/CODEOWNERS`, `.github/dependabot.yml`, the workflow and its script, the re-run script, and `.devcontainer/install-actionlint.sh`.
+`scripts/tests/test_codeowners.py` checks them with and without the `/.github/` line.
+
+Open question before step 3: duplicate check names.
+The ruleset matches required checks by name and app (GitHub Actions), not by workflow file.
+The agent App keeps `workflows` write (CHB-86).
+With `/.github/` unowned, an agent PR could add a workflow with a job named `workflow-guard`, or `backend`, that always passes.
+GitHub's docs call same-named jobs in several workflows "ambiguous" and do not say which run counts.
+Step 3 waits until an anchor that does not depend on the name exists, or the human accepts the risk.
+Candidates: an organization ruleset that requires a workflow by file and ref ("Require workflows to pass before merging"), or `workflows` write removed from the agent App.
+
+Consequences:
+
+- Actions used only in `deploy.yml` or `infra-apply.yml` do not run on the PR.
+  A broken release of such an action shows as a red deploy after the merge.
+  The fix reverts the bump and adds a test that catches the break (`docs/knowledge/dependency-update-breaks-get-a-test.md`).
+- The release age comes from the release, not from the tag. A tag moved to another commit after its release keeps the release's age.
+  The check still requires the tag to point to the SHA in the PR, and Dependabot's 7-day cooldown applies.
+- A publisher outside the list, a tag without a release, or a GitHub API error makes the PR wait for the human.
 
 ## Consequences
 
@@ -269,7 +315,9 @@ Consequences:
   Any other entry younger than 7 days fails until a person adds an exemption.
   Dependabot cooldown does not delay security updates. For uv, `exclude-newer` still does (see above).
 - Unattended merge starts only when these exist:
-  the GitHub App with its Dependabot secrets, the `main` ruleset requiring `backend`, `frontend`, `e2e`, `supply-chain` and `dependency-review`, and the `allow auto-merge` setting.
+  the GitHub App with its Dependabot secrets,
+  the `main` ruleset requiring `backend`, `frontend`, `e2e`, `supply-chain`, `dependency-review` (and `workflow-guard` after CHB-265 step 2),
+  and the `allow auto-merge` setting.
   The ruleset requires 1 approval. The App approval must count (CHB-88).
   A user report says an App approval with contents read shows as "approved with read-only permissions" and does not count.
   The auto-merge token has contents write.

@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 RULESET = ROOT / "infra" / "github" / "repository.tf"
 # Workflows whose steps read `github.event.pull_request`: on `merge_group` that payload is absent.
-PR_PAYLOAD_WORKFLOWS = ("dependency-review.yml", "supply-chain.yml", "triage.yml")
+PR_PAYLOAD_WORKFLOWS = ("dependency-review.yml", "supply-chain.yml", "triage.yml", "workflow-guard.yml")
 # Actions that read the pull request payload themselves, without `github.event.pull_request` in the step.
 PR_PAYLOAD_ACTIONS = ("actions/dependency-review-action@",)
 # The workflow of each required check. A new required check fails the first test until it is added here.
@@ -34,6 +34,12 @@ CHECK_WORKFLOWS = {
     "triage": "triage.yml",
     "dependency-review": "dependency-review.yml",
 }
+# Checks that follow the required-check rules before infra/github requires them (CHB-265: the guard
+# is watched on real PRs first, ADR-ebe6). Move an entry to CHECK_WORKFLOWS when the ruleset lists it.
+PENDING_CHECK_WORKFLOWS = {
+    "workflow-guard": "workflow-guard.yml",
+}
+ALL_CHECK_WORKFLOWS = {**CHECK_WORKFLOWS, **PENDING_CHECK_WORKFLOWS}
 # Workflows outside the required checks that follow the same cancel rule (CHB-234). They have no
 # `merge_group` trigger, so only the cancel tests apply to them.
 OTHER_PR_WORKFLOWS = ("dependabot-auto-merge.yml",)
@@ -60,7 +66,8 @@ def check_run_names(text: str) -> set[str]:
 
 
 def required_workflows() -> list[Path]:
-    return sorted({WORKFLOWS / CHECK_WORKFLOWS[check] for check in required_checks()})
+    pending = PENDING_CHECK_WORKFLOWS.values()
+    return sorted({WORKFLOWS / CHECK_WORKFLOWS[check] for check in required_checks()} | {WORKFLOWS / n for n in pending})
 
 
 def triggers(text: str) -> list[str]:
@@ -155,15 +162,24 @@ SAME_HEAD_RUNS = {
 class RequiredCheckWorkflowsTest(unittest.TestCase):
     def test_every_required_check_has_a_workflow_with_that_job(self):
         self.assertEqual(sorted(required_checks()), sorted(CHECK_WORKFLOWS))
-        for check, name in CHECK_WORKFLOWS.items():
+        for check, name in ALL_CHECK_WORKFLOWS.items():
             with self.subTest(check=check):
                 self.assertIn(check, job_ids((WORKFLOWS / name).read_text(encoding="utf-8")))
+
+    def test_a_pending_check_is_not_required_yet(self):
+        # CHB-265: merging the guard must not pause Dependabot auto-merge, which waits for every
+        # check it lists in the ruleset. The PR that requires it moves it to CHECK_WORKFLOWS.
+        self.assertEqual(set(PENDING_CHECK_WORKFLOWS) & set(required_checks()), set())
+        auto_merge = (WORKFLOWS / "dependabot-auto-merge.yml").read_text(encoding="utf-8")
+        for check in PENDING_CHECK_WORKFLOWS:
+            with self.subTest(check=check):
+                self.assertNotIn(check, auto_merge)
 
     def test_no_other_workflow_has_a_job_named_like_a_required_check(self):
         # The ruleset matches required checks by name. A second check run with that name, even a
         # skipped one, hides which one failed and can stand in for the real check (CHB-234).
         for path in sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")]):  # GitHub runs both
-            clashes = {check for check in check_run_names(path.read_text(encoding="utf-8")) & set(CHECK_WORKFLOWS) if CHECK_WORKFLOWS[check] != path.name}
+            clashes = {check for check in check_run_names(path.read_text(encoding="utf-8")) & set(ALL_CHECK_WORKFLOWS) if ALL_CHECK_WORKFLOWS[check] != path.name}
             with self.subTest(workflow=path.name):
                 self.assertEqual(clashes, set())
 
