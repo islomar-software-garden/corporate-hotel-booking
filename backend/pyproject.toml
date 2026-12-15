@@ -8,7 +8,7 @@ dependencies = [
     "google-auth>=2.63.3",
     "opentelemetry-exporter-otlp-proto-http>=1.45.3",
     "opentelemetry-instrumentation-fastapi>=0.66b2",
-    "opentelemetry-sdk>=1.45.3",
+    "opentelemetry-sdk>=1.46.1",
     "requests>=2.34.2",
     "uvicorn[standard]>=0.56.0",
 ]
