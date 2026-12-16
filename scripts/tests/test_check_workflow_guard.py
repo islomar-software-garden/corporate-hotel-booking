@@ -291,6 +291,9 @@ class DecideTest(unittest.TestCase):
             "non-uses line": evidence(diff=SETUP_NODE_DIFF + "@@ -9 +9 @@\n-on: push\n+on: pull_request_target\n"),
             "new action": evidence(diff=SETUP_NODE_DIFF.replace("+      - uses: actions/", "+      - uses: evil/")),
             "other file": evidence(changes=[WORKFLOW_CHANGE, FileChange(".github/CODEOWNERS", "M", "100644", "100644")]),
+            "head moved": evidence(pr_head_sha="b" * 40),
+            "truncated commit list": evidence(pr_commit_count=2),
+            "no commits": evidence(commits=[], pr_commit_count=0),
         }
         for name, case in cases.items():
             with self.subTest(name=name):
@@ -406,6 +409,32 @@ class MainTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GH_TOKEN": ""}), contextlib.redirect_stdout(out):
             code = main(["--repo", "o/r", "--pr", "1", "--base", HEAD, "--head", HEAD, "--owner", HUMAN])
         self.assertEqual(code, 2)
+
+    def test_a_full_page_of_reviews_is_a_configuration_error(self):
+        pr = {"user": {"login": "dependabot[bot]"}, "head": {"ref": "x", "sha": HEAD}, "commits": 1}
+        reviews = [approval(state="COMMENTED")] * 100
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "t"}), \
+                mock.patch.object(check_workflow_guard, "guarded_changes", return_value=[WORKFLOW_CHANGE]), \
+                mock.patch.object(check_workflow_guard, "guarded_diff", return_value=SETUP_NODE_DIFF), \
+                mock.patch.object(check_workflow_guard, "github_get",
+                                  side_effect=[pr, [dependabot_commit()], reviews]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = main(["--repo", "o/r", "--pr", "1", "--base", HEAD, "--head", HEAD, "--owner", HUMAN])
+        self.assertEqual(code, 2)
+
+    def test_the_script_starts_under_python_isolated_mode_as_the_workflow_runs_it(self):
+        # workflow-guard.yml runs `python3 -I scripts/check_workflow_guard.py`; -I leaves the
+        # script's folder off sys.path, so its import of check_supply_chain must not rely on it.
+        root = Path(__file__).resolve().parents[2]
+        env = {k: v for k, v in os.environ.items() if k != "GH_TOKEN"}
+        result = subprocess.run(  # noqa: S603
+            [sys.executable, "-I", "scripts/check_workflow_guard.py", "--repo", "o/r", "--pr", "1",
+             "--base", HEAD, "--head", HEAD, "--owner", HUMAN],
+            cwd=root, env=env, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertNotIn("Error", result.stderr)
+        self.assertIn("GH_TOKEN is not set", result.stdout)
 
     def test_exit_code_follows_the_verdict(self):
         for ok, code in [(True, 0), (False, 1)]:

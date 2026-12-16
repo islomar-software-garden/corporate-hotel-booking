@@ -263,12 +263,12 @@ def decide(evidence: Evidence, facts: ActionFacts, now: datetime) -> Verdict:
     bumps, diff_problems = bumps_in_diff(evidence.diff)
     problems = file_problems(evidence.changes) + diff_problems
     if not problems:
-        looked_up: dict[tuple[str, str, str], list[str]] = {}
+        seen: set[tuple[str, str, str, str]] = set()
         for bump in bumps:
             key = (bump.publisher, bump.repo, bump.tag, bump.new_sha)
-            if key not in looked_up:
-                looked_up[key] = bump_problems(bump, facts, now)
-                problems.extend(looked_up[key])
+            if key not in seen:
+                seen.add(key)
+                problems.extend(bump_problems(bump, facts, now))
     if problems:
         reasons = "\n".join(f"- {p}" for p in problems)
         return Verdict(False, f"{listing}\nDependabot Actions update that needs a human:\n{reasons}\n{ask}")
@@ -354,6 +354,9 @@ def gather(args: argparse.Namespace, token: str) -> Evidence:
         raise CheckError("unexpected pull request response")
     commits = github_get(f"{pr_path}/commits?per_page=100", token)
     reviews = github_get(f"{pr_path}/reviews?per_page=100", token)
+    if len(reviews) >= 100:
+        # One page only: a later page could hold the human's latest approval or dismissal.
+        raise CheckError("the PR has 100 or more reviews, more than one page; the guard cannot judge it")
     return Evidence(
         changes=changes,
         diff=diff,
