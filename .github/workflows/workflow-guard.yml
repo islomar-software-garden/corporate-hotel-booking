@@ -1,4 +1,5 @@
-# Required check `workflow-guard`: takes the code owner's place for `.github/` (CHB-265).
+# Check `workflow-guard`: will take the code owner's place for `.github/` (CHB-265). Not required yet:
+# a later PR adds it to the main ruleset and removes the `/.github/` CODEOWNERS line.
 # Design: docs/decisions/ADR-ebe6-unattended-dependency-updates.md, logic in
 # scripts/check_workflow_guard.py.
 #
