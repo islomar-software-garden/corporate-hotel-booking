@@ -44,6 +44,13 @@ class BackendOpenTelemetryGroupTest(unittest.TestCase):
     def test_the_backend_has_opentelemetry_dependencies(self):
         self.assertGreaterEqual(len(otel_dependencies()), 2)
 
+    def test_every_backend_group_is_parsed(self):
+        # A group in another layout would be skipped and could hide an earlier match.
+        block = backend_block()
+        section = block.split("\n    groups:\n", 1)[1]
+        headers = re.findall(r"^      ([\w-]+):$", section.split("\n    ignore:", 1)[0], re.M)
+        self.assertEqual(headers, [name for name, _, _ in groups(block)])
+
     def test_every_opentelemetry_dependency_joins_the_first_matching_group_for_each_update_type(self):
         found = groups(backend_block())
         for update_type, group in [("minor", "opentelemetry"), ("patch", "opentelemetry"), ("major", "opentelemetry-major")]:
