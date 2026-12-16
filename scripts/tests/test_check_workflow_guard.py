@@ -410,17 +410,18 @@ class MainTest(unittest.TestCase):
             code = main(["--repo", "o/r", "--pr", "1", "--base", HEAD, "--head", HEAD, "--owner", HUMAN])
         self.assertEqual(code, 2)
 
-    def test_a_full_page_of_reviews_is_a_configuration_error(self):
-        pr = {"user": {"login": "dependabot[bot]"}, "head": {"ref": "x", "sha": HEAD}, "commits": 1}
-        reviews = [approval(state="COMMENTED")] * 100
+    def test_an_approval_after_more_than_one_page_of_reviews_counts(self):
+        # github_get follows every page, so the 151st review is read like the first.
+        pr = {"user": {"login": "chb-factory-agent[bot]"}, "head": {"ref": "CHB-1-x", "sha": HEAD}, "commits": 1}
+        reviews = [approval(state="COMMENTED")] * 150 + [approval()]
+        reads = [pr, [agent_commit()], reviews] * 2
         with mock.patch.dict(os.environ, {"GH_TOKEN": "t"}), \
                 mock.patch.object(check_workflow_guard, "guarded_changes", return_value=[WORKFLOW_CHANGE]), \
                 mock.patch.object(check_workflow_guard, "guarded_diff", return_value=SETUP_NODE_DIFF), \
-                mock.patch.object(check_workflow_guard, "github_get",
-                                  side_effect=[pr, [dependabot_commit()], reviews]), \
+                mock.patch.object(check_workflow_guard, "github_get", side_effect=reads), \
                 contextlib.redirect_stdout(io.StringIO()):
             code = main(["--repo", "o/r", "--pr", "1", "--base", HEAD, "--head", HEAD, "--owner", HUMAN])
-        self.assertEqual(code, 2)
+        self.assertEqual(code, 0)
 
     def test_the_script_starts_under_python_isolated_mode_as_the_workflow_runs_it(self):
         # workflow-guard.yml runs `python3 -I scripts/check_workflow_guard.py`; -I leaves the

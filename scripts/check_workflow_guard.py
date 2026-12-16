@@ -354,9 +354,6 @@ def gather(args: argparse.Namespace, token: str) -> Evidence:
         raise CheckError("unexpected pull request response")
     commits = github_get(f"{pr_path}/commits?per_page=100", token)
     reviews = github_get(f"{pr_path}/reviews?per_page=100", token)
-    if len(reviews) >= 100:
-        # One page only: a later page could hold the human's latest approval or dismissal.
-        raise CheckError("the PR has 100 or more reviews, more than one page; the guard cannot judge it")
     return Evidence(
         changes=changes,
         diff=diff,
