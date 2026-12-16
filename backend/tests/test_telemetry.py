@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
 from opentelemetry.sdk.metrics.export import (
     InMemoryMetricReader,
     MetricExporter,
@@ -175,6 +176,29 @@ def test_log_line_without_project_keeps_plain_trace_id(
     line = json.loads(stream.getvalue())
     assert "logging.googleapis.com/trace" not in line
     assert len(line["trace_id"]) == 32
+
+
+def test_log_record_reaches_the_log_exporter_with_the_trace_id(
+    spans: InMemorySpanExporter, metrics: InMemoryMetricReader
+) -> None:
+    exported = InMemoryLogRecordExporter()
+    telemetry = Telemetry.create(
+        span_exporter=spans, metric_reader=metrics, version="abc123", log_exporter=exported
+    )
+    handler = telemetry.log_handler()
+    assert handler is not None
+    logger = logging.getLogger("chb.test.export")
+    logger.addHandler(handler)
+    try:
+        with telemetry.tracer_provider.get_tracer("test").start_as_current_span("work") as span:
+            logger.warning("room sold out")
+        telemetry.flush()
+    finally:
+        logger.removeHandler(handler)
+
+    [record] = [log.log_record for log in exported.get_finished_logs()]
+    assert record.body == "room sold out"
+    assert record.trace_id == span.get_span_context().trace_id
 
 
 def test_metrics_are_flushed_at_most_once_per_interval(spans: InMemorySpanExporter) -> None:
