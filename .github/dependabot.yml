@@ -33,7 +33,16 @@ updates:
     # uv does not support `groups.dependency-type`: groups use name patterns.
     # ruff and uvicorn are 0.x and stay out of groups: a 0.x minor can break the
     # contract, so it needs a human and must not block a group.
+    # Exception: the 0.x OpenTelemetry instrumentation packages release in lockstep with the
+    # 1.x SDK, and a release can break the code across all of them (#272, #273, #279, CHB-270).
+    # They move as one PR. scripts/tests/test_dependabot_groups.py checks the order.
     groups:
+      opentelemetry:
+        patterns: ["opentelemetry-*"]
+        update-types: [minor, patch]
+      opentelemetry-major:
+        patterns: ["opentelemetry-*"]
+        update-types: [major]
       fastapi:
         patterns: [fastapi, starlette, pydantic, pydantic-core]
         update-types: [minor, patch]

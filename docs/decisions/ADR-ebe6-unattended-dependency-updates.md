@@ -66,6 +66,11 @@
   for another package that moves, an install script, or a file from outside the registry: those are supply-chain guards, not update types.
   The 14-day cooldown for majors stays. `update_risks` and the "Classify the update" step changed together;
   `scripts/tests/test_dependabot_auto_merge_classify.py` runs that step's jq program so the two cannot drift apart.
+- Amended 2026-12-16 (CHB-270): the backend's OpenTelemetry packages form one group, `opentelemetry` for minor and patch
+  updates and `opentelemetry-major` for majors, ahead of the other groups. The 0.x instrumentation packages release in lockstep
+  with the 1.x SDK, and the 1.46 release broke the code across all of them: #272, #273 and #279 could not pass alone (fixed in #284).
+  Accepted risk: a 0.x minor of one of these packages now waits until the whole group passes.
+  `scripts/tests/test_dependabot_groups.py` checks that every `opentelemetry-*` dependency joins that group first.
 
 ## Context
 
@@ -93,6 +98,7 @@ A release-age delay keeps those versions out.
   - uv does not support `groups.dependency-type`, so backend groups use name patterns.
   - ruff and uvicorn are 0.x and stay out of groups. A 0.x minor needed a human and must not block a group.
     Since CHB-206 a 0.x minor is safe; the grouping did not change in that ticket.
+    Exception since CHB-270: the 0.x OpenTelemetry instrumentation packages are grouped with the 1.x SDK.
   - `@playwright/test` has its own group (see the Playwright image section below).
 - Ignore rules carry a comment with the reason and the revisit trigger.
 
