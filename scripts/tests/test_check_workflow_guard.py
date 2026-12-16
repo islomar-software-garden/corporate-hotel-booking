@@ -496,6 +496,13 @@ class GitHubFactsTest(unittest.TestCase):
                 datetime(2026, 12, 2, 2, 48, 31, tzinfo=UTC),
             )
 
+    def test_a_draft_or_a_prerelease_is_none(self):
+        facts = check_workflow_guard.GitHubFacts("token")
+        for flag in ("draft", "prerelease"):
+            body = {"published_at": "2026-12-02T02:48:31Z", "draft": False, "prerelease": False, flag: True}
+            with self.subTest(flag=flag), mock.patch.object(check_workflow_guard, "github_get", return_value=body):
+                self.assertIsNone(facts.release_published("actions", "setup-node", "v7.2.0"))
+
     def test_a_tag_is_quoted_in_the_path(self):
         facts = check_workflow_guard.GitHubFacts("token")
         seen = []

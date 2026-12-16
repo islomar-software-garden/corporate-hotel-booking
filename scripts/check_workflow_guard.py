@@ -340,7 +340,8 @@ class GitHubFacts:
         quoted = urllib.parse.quote(tag, safe="")
         body = self._get(f"/repos/{publisher}/{repo}/releases/tags/{quoted}")
         published = (body or {}).get("published_at")
-        if not published or (body or {}).get("draft"):
+        # A draft or a prerelease is not a release Dependabot may take without the human.
+        if not published or (body or {}).get("draft") or (body or {}).get("prerelease"):
             return None
         return datetime.fromisoformat(published.replace("Z", "+00:00"))
 
