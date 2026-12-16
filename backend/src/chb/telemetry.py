@@ -39,8 +39,11 @@ import requests
 from fastapi import FastAPI
 from opentelemetry.context import Context
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor, LogRecordExporter
+from opentelemetry.instrumentation.logging.handler import (  # pyright: ignore[reportMissingTypeStubs]
+    LoggingHandler,  # The package has no py.typed (0.67b1); the class itself is annotated.
+)
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor, LogRecordExporter
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
@@ -382,7 +385,7 @@ def telemetry_from_env(env: Mapping[str, str], version: str) -> Telemetry | None
     if not endpoint or env.get("OTEL_SDK_DISABLED", "").lower() == "true":
         return None
 
-    from opentelemetry.exporter.otlp.proto.http._log_exporter import (
+    from opentelemetry.exporter.otlp.proto.http.log_exporter import (
         OTLPLogExporter,
     )
     from opentelemetry.exporter.otlp.proto.http.metric_exporter import (
