@@ -28,6 +28,10 @@ RUN arch="$(dpkg --print-architecture)" \
     && unzip -q /tmp/terraform.zip -d /usr/local/bin terraform \
     && rm /tmp/terraform.zip
 
+# actionlint for `make check-workflows` (CHB-265), pinned by SHA-256 in the script.
+COPY install-actionlint.sh /usr/local/share/devcontainer/install-actionlint.sh
+RUN /usr/local/share/devcontainer/install-actionlint.sh /usr/local/bin
+
 # uid 1000 matches the usual host user, so files written to the mounted checkout keep their owner.
 RUN useradd --create-home --uid 1000 --shell /bin/bash agent \
     && mkdir -p /home/agent/.cache && chown agent:agent /home/agent/.cache
