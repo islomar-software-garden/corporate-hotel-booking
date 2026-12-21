@@ -15,17 +15,17 @@ Epics:
 
 | Epic | Scope |
 |---|---|
-| CHB-4 | Walking skeleton |
-| CHB-9 | Infrastructure as Code with Terraform |
-| CHB-14 | Observability with OpenTelemetry |
-| CHB-19 | Security and authentication |
-| CHB-27 | Agent identity and guardrails |
-| CHB-34 | Unattended dependency updates |
-| CHB-37 | Factory skills |
-| CHB-43 | Implement workflow and calibration |
-| CHB-46 | Orchestrator and notifications |
-| CHB-50 | Kata specification |
-| CHB-52 | Agent evals |
-| CHB-72 | DORA metrics |
+| [CHB-4](https://islomar.atlassian.net/browse/CHB-4) | Walking skeleton |
+| [CHB-9](https://islomar.atlassian.net/browse/CHB-9) | Infrastructure as Code with Terraform |
+| [CHB-14](https://islomar.atlassian.net/browse/CHB-14) | Observability with OpenTelemetry |
+| [CHB-19](https://islomar.atlassian.net/browse/CHB-19) | Security and authentication |
+| [CHB-27](https://islomar.atlassian.net/browse/CHB-27) | Agent identity and guardrails |
+| [CHB-34](https://islomar.atlassian.net/browse/CHB-34) | Unattended dependency updates |
+| [CHB-37](https://islomar.atlassian.net/browse/CHB-37) | Factory skills |
+| [CHB-43](https://islomar.atlassian.net/browse/CHB-43) | Implement workflow and calibration |
+| [CHB-46](https://islomar.atlassian.net/browse/CHB-46) | Orchestrator and notifications |
+| [CHB-50](https://islomar.atlassian.net/browse/CHB-50) | Kata specification |
+| [CHB-52](https://islomar.atlassian.net/browse/CHB-52) | Agent evals |
+| [CHB-72](https://islomar.atlassian.net/browse/CHB-72) | DORA metrics |
 
-Raw agent session exports stay in the human's private notes folder. Curated copies go to `docs/sessions/`.
+Raw agent session exports stay in the human's private notes folder. Curated copies go to [`docs/sessions/`](docs/sessions/).

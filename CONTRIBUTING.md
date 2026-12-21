@@ -37,7 +37,7 @@ How work is picked and tracked:
 - The human finds every blocker in one place. A step only the human can take (a decision, a payment, a console click) moves the ticket to Needs human,
   with numbered human steps in the ticket.
 - Jira history must show who did what, and the board rules must not be bypassed.
-  Agents make every Jira write through `factory/bin/jira`, which acts as the agent's own account and enforces the rules, never with the human's login.
+  Agents make every Jira write through [`factory/bin/jira`](factory/bin/jira), which acts as the agent's own account and enforces the rules, never with the human's login.
 
 ## How the pieces fit
 
@@ -137,7 +137,7 @@ The rules behind each step:
 | Product specs | [`docs/specs/`](docs/specs/) |
 | Epics | [`TODO.md`](TODO.md) |
 
-A rule that can be a check is a check: a hook in `factory/hooks/`, a test, or a step of `make check`.
+A rule that can be a check is a check: a hook in [`factory/hooks/`](factory/hooks/), a test, or a step of `make check`.
 Learnings go in this repository, never in an agent's personal memory ([ADR-eedb](docs/decisions/ADR-eedb-learnings-live-in-the-repo.md)).
 
 ## Diagrams
@@ -152,6 +152,7 @@ Every Mermaid diagram in the repository, next to the text it explains:
 | GitHub workflows and triggers | [`docs/process/delivery-pipeline.md`](docs/process/delivery-pipeline.md) |
 | Runtime and telemetry | [README, Observability](README.md#observability) |
 | Identities at a glance | [`factory/README.md`, Identities at a glance](factory/README.md#identities-at-a-glance) |
+| Terraform changes: plan, apply and their approvals | [`docs/process/delivery-pipeline.md`, Terraform changes](docs/process/delivery-pipeline.md#terraform-changes) |
 | Hooks at a glance | [`factory/README.md`, Hooks at a glance](factory/README.md#hooks-at-a-glance) |
 
 A new diagram gets a row here in the same PR.

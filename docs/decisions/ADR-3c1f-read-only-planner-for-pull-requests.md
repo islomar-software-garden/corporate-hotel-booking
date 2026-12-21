@@ -16,44 +16,45 @@
 
 - Status: accepted
 - Date: 2026-11-10
-- Amended 2026-11-15 (CHB-13): the planner also holds `roles/serviceusage.serviceUsageConsumer`, with the human's approval.
-  The first real plan on PR #125 failed with a 403 on `serviceusage.services.use`, because the provider bills API calls to the project (`user_project_override`).
+- Amended 2026-11-15 ([CHB-13](https://islomar.atlassian.net/browse/CHB-13)): the planner also holds `roles/serviceusage.serviceUsageConsumer`, with the human's approval.
+  The first real plan on PR [#125](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/125) failed with a 403 on `serviceusage.services.use`, because the provider bills API calls to the project (`user_project_override`).
   The role holds `get`, `list` and `test` permissions plus `serviceusage.services.use`. It cannot enable or disable an API or change a resource.
-- Amended 2026-12-02 (CHB-175): the planner will work only inside the GitHub environment `terraform-plan`, where the human approves each run.
+- Amended 2026-12-02 ([CHB-175](https://islomar.atlassian.net/browse/CHB-175)): the planner will work only inside the GitHub environment `terraform-plan`, where the human approves each run.
   Reason: a workflow written on a branch can print the state, and the repository is public.
   It takes two pull requests. The first creates the environment. The second adds it to the planner's condition and to the plan job.
   The order matters: GitHub creates an environment that a workflow names and that does not exist, with no protection.
-  Workflows from forks also need an approval for every external contributor (`infra/github/guards.tf`).
-- Amended 2026-12-08 (CHB-175, CHB-246): the second step became two pull requests, and the rule is in effect after the second one and the human's apply.
-  First, CHB-246 (#228) puts the plan job in the environment. It goes first, because a condition that requires the environment breaks every plan job outside it.
-  Second, CHB-175 adds `assertion.environment=='terraform-plan'` to the planner's condition (`infra/gcp/planner.tf`), pinned by `infra/gcp/guards.tf` and its guard tests.
-  The split exists because CHB-175 belongs to a product epic, and a product ticket does not edit `.github/` (CHB-30).
+  Workflows from forks also need an approval for every external contributor ([`infra/github/guards.tf`](../../infra/github/guards.tf)).
+- Amended 2026-12-08 ([CHB-175](https://islomar.atlassian.net/browse/CHB-175), [CHB-246](https://islomar.atlassian.net/browse/CHB-246)): the second step became two pull requests, and the rule is in effect after the second one and the human's apply.
+  First, [CHB-246](https://islomar.atlassian.net/browse/CHB-246) ([#228](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/228)) puts the plan job in the environment. It goes first, because a condition that requires the environment breaks every plan job outside it.
+  Second, [CHB-175](https://islomar.atlassian.net/browse/CHB-175) adds `assertion.environment=='terraform-plan'` to the planner's condition ([`infra/gcp/planner.tf`](../../infra/gcp/planner.tf)), pinned by [`infra/gcp/guards.tf`](../../infra/gcp/guards.tf) and its guard tests.
+  The split exists because [CHB-175](https://islomar.atlassian.net/browse/CHB-175) belongs to a product epic, and a product ticket does not edit [`.github/`](../../.github/) ([CHB-30](https://islomar.atlassian.net/browse/CHB-30)).
   The planner's bindings name the repository ID, not the token's subject, so the subject that the environment changes does not matter.
-- Amended 2026-12-08 (CHB-251): a second CI identity, `github-applier`, can write. It has its own pool and trusts only `main` in the environment `infra-apply`. The planner stays read-only. See [ADR-48ca](ADR-48ca-ci-applies-infra-gcp-behind-approval.md).
+- Amended 2026-12-08 ([CHB-251](https://islomar.atlassian.net/browse/CHB-251)): a second CI identity, `github-applier`, can write.
+  It has its own pool and trusts only `main` in the environment `infra-apply`. The planner stays read-only. See [ADR-48ca](ADR-48ca-ci-applies-infra-gcp-behind-approval.md).
 
 ## Context
 
-CHB-13 will show the effect of an `infra/gcp` change in the pull request, before merge.
+[CHB-13](https://islomar.atlassian.net/browse/CHB-13) will show the effect of an [`infra/gcp`](../../infra/gcp/) change in the pull request, before merge.
 A plan reads the live Google Cloud setup, so the workflow needs a credential.
-The deployer is the wrong one: it trusts `refs/heads/main` only (ADR-d7b7) and it can change Cloud Run.
+The deployer is the wrong one: it trusts `refs/heads/main` only ([ADR-d7b7](ADR-d7b7-agent-github-identity.md)) and it can change Cloud Run.
 A pull request run executes code from a branch that an agent can edit, so its credential must not be able to change anything.
 
 ## Decision
 
-- A second Workload Identity pool `github-pr` with one provider `github-pr` (`infra/gcp/planner.tf`).
+- A second Workload Identity pool `github-pr` with one provider `github-pr` ([`infra/gcp/planner.tf`](../../infra/gcp/planner.tf)).
   Its condition is `assertion.repository_id=='<repository ID>' && assertion.event_name=='pull_request'`.
-  Amended 2026-11-20 (CHB-220): the condition names the repository ID instead of the name; a transfer is expected to keep the ID, and CHB-221 checks it.
+  Amended 2026-11-20 ([CHB-220](https://islomar.atlassian.net/browse/CHB-220)): the condition names the repository ID instead of the name; a transfer is expected to keep the ID, and [CHB-221](https://islomar.atlassian.net/browse/CHB-221) checks it.
 - The pool is separate from `github`. The deployer bindings trust `attribute.repository` and `attribute.repository_id` of the whole `github` pool.
   A second provider in that pool, with the same mapping, would let pull request runs impersonate the deployer.
 - A service account `github-planner`, impersonated by that pool only.
 - Its roles: `roles/viewer`, `roles/iam.securityReviewer` and `roles/serviceusage.serviceUsageConsumer` on the project, `roles/storage.objectViewer` on the state bucket.
-- `infra/gcp/guards.tf` fails the plan when:
+- [`infra/gcp/guards.tf`](../../infra/gcp/guards.tf) fails the plan when:
   - the planner holds a role outside that allowlist;
   - the deployer's condition is not exactly this repository on `refs/heads/main`;
   - the planner's condition changes;
   - the two providers share a pool.
-- `infra/gcp/tests/guards.tftest.hcl` breaks each guard with a mocked provider and needs no credentials. `make check` runs it.
-- `scripts/check_guard_tests.py` also fails when a file other than `planner.tf` and `guards.tf` names the planner service account or its pool, because a role bound there would skip the allowlist.
+- [`infra/gcp/tests/guards.tftest.hcl`](../../infra/gcp/tests/guards.tftest.hcl) breaks each guard with a mocked provider and needs no credentials. `make check` runs it.
+- [`scripts/check_guard_tests.py`](../../scripts/check_guard_tests.py) also fails when a file other than `planner.tf` and `guards.tf` names the planner service account or its pool, because a role bound there would skip the allowlist.
 
 ## What the planner can and cannot do
 
@@ -87,8 +88,8 @@ The apply keeps the lock.
 
 - A pull request that edits a workflow can use the planner. It then reads project resources, IAM policies and the state.
   The state can hold sensitive values, for example the alert email address and the billing account ID.
-  CHB-13 must keep plan output out of public logs and run plans only for the `infra/gcp` folder.
+  [CHB-13](https://islomar.atlassian.net/browse/CHB-13) must keep plan output out of public logs and run plans only for the [`infra/gcp`](../../infra/gcp/) folder.
 - `roles/viewer` may not cover every API the refresh calls. A plan can fail on a missing permission, for example the budget (read on the billing account) or `serviceusage.services.use`.
   Add the narrowest read-only role to the allowlist in `guards.tf` and `planner.tf`, with the human's approval.
 - The five `planner_*` and `deployer_ref` variables exist only so tests can break the guards. Any value but the default fails the plan.
-- Amends ADR-d7b7: Google Cloud trusts GitHub OIDC for `refs/heads/main` (deployer) and, read-only, for `pull_request` runs (planner).
+- Amends [ADR-d7b7](ADR-d7b7-agent-github-identity.md): Google Cloud trusts GitHub OIDC for `refs/heads/main` (deployer) and, read-only, for `pull_request` runs (planner).

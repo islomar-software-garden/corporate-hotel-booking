@@ -13,7 +13,8 @@
 
 - Status: accepted
 - Date: 2026-11-05
-- Amended 2026-11-13 (CHB-181): the Admin repository role bypasses the `main` ruleset, so the rule "applies to admins" no longer holds. See the CHB-119 amendment in ADR-d7b7 and `infra/github/ruleset.tf`.
+- Amended 2026-11-13 ([CHB-181](https://islomar.atlassian.net/browse/CHB-181)): the Admin repository role bypasses the `main` ruleset, so the rule "applies to admins" no longer holds.
+  See the [CHB-119](https://islomar.atlassian.net/browse/CHB-119) amendment in [ADR-d7b7](ADR-d7b7-agent-github-identity.md) and [`infra/github/ruleset.tf`](../../infra/github/ruleset.tf).
 
 ## Context
 

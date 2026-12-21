@@ -28,34 +28,34 @@ Discovery, Spec, Design, Implementation, Verification, Delivery, Operation.
 
 | Idea | Ticket |
 |---|---|
-| Typed outputs (`analysis`, `implementation`, `review`, `triage`). Code routes on fields, never on prose. | CHB-62 |
-| Preflight: `main` is green before the agent touches anything. Review loop capped at 3 rounds. | CHB-63 |
-| Review rubric: five weighted dimensions from 10, critical caps a dimension at 7, fail below 8.5 or on any critical. | CHB-40 |
-| Triage of findings: apply, discard or doubt. Doubts go to the PR caveats. | CHB-60 |
-| Ticket template: acceptance criteria table with ids, named fixtures and exact expected output. | CHB-58 |
-| Spec lives in the epic; grill-me decisions are written down. | CHB-59 |
-| PR body: AC checklist with verification method, gates, scores, one screenshot per AC. | CHB-61 |
-| Hooks: branch name, related tests only, loop detector on repeated edits of one file. | CHB-54 |
-| Before-done gate and touched-file lint ratchet. | CHB-55 |
-| Tick order: reconcile first, then PR fixes, PR reviews, new tickets. | CHB-47 |
-| Worker caps, watchdog, slots, daily budget. | CHB-65 |
-| CI and review-thread watcher that replies to each thread. | CHB-66 |
-| Worktree per ticket, `watch` command, start by Jira label. | CHB-67 |
+| Typed outputs (`analysis`, `implementation`, `review`, `triage`). Code routes on fields, never on prose. | [CHB-62](https://islomar.atlassian.net/browse/CHB-62) |
+| Preflight: `main` is green before the agent touches anything. Review loop capped at 3 rounds. | [CHB-63](https://islomar.atlassian.net/browse/CHB-63) |
+| Review rubric: five weighted dimensions from 10, critical caps a dimension at 7, fail below 8.5 or on any critical. | [CHB-40](https://islomar.atlassian.net/browse/CHB-40) |
+| Triage of findings: apply, discard or doubt. Doubts go to the PR caveats. | [CHB-60](https://islomar.atlassian.net/browse/CHB-60) |
+| Ticket template: acceptance criteria table with ids, named fixtures and exact expected output. | [CHB-58](https://islomar.atlassian.net/browse/CHB-58) |
+| Spec lives in the epic; grill-me decisions are written down. | [CHB-59](https://islomar.atlassian.net/browse/CHB-59) |
+| PR body: AC checklist with verification method, gates, scores, one screenshot per AC. | [CHB-61](https://islomar.atlassian.net/browse/CHB-61) |
+| Hooks: branch name, related tests only, loop detector on repeated edits of one file. | [CHB-54](https://islomar.atlassian.net/browse/CHB-54) |
+| Before-done gate and touched-file lint ratchet. | [CHB-55](https://islomar.atlassian.net/browse/CHB-55) |
+| Tick order: reconcile first, then PR fixes, PR reviews, new tickets. | [CHB-47](https://islomar.atlassian.net/browse/CHB-47) |
+| Worker caps, watchdog, slots, daily budget. | [CHB-65](https://islomar.atlassian.net/browse/CHB-65) |
+| CI and review-thread watcher that replies to each thread. | [CHB-66](https://islomar.atlassian.net/browse/CHB-66) |
+| Worktree per ticket, `watch` command, start by Jira label. | [CHB-67](https://islomar.atlassian.net/browse/CHB-67) |
 
 ## Adapted
 
 | Idea | Change | Ticket |
 |---|---|---|
-| Needs-human column | A Jira status, top of notifications. | CHB-32 |
-| Plan review by 3 reviewers | One reviewer, only on risky tickets, until evals justify more. | CHB-63 |
-| Model per phase | Config field now, tuned with evals. | CHB-64 |
-| Quota points | Daily token or USD budget from Claude Code usage. | CHB-65 |
-| Menu-bar app and Slack | Read-only status view, ntfy priorities, daily Telegram summary. | CHB-68 |
-| Sentry triage | Cloud Error Reporting, after the dial is raised. | CHB-69 |
-| Design drift | Duplication, CRAP and architecture fitness gates. | CHB-57 |
-| CI cost grows faster than PR count | CI cost guard from the start. | CHB-56 |
+| Needs-human column | A Jira status, top of notifications. | [CHB-32](https://islomar.atlassian.net/browse/CHB-32) |
+| Plan review by 3 reviewers | One reviewer, only on risky tickets, until evals justify more. | [CHB-63](https://islomar.atlassian.net/browse/CHB-63) |
+| Model per phase | Config field now, tuned with evals. | [CHB-64](https://islomar.atlassian.net/browse/CHB-64) |
+| Quota points | Daily token or USD budget from Claude Code usage. | [CHB-65](https://islomar.atlassian.net/browse/CHB-65) |
+| Menu-bar app and Slack | Read-only status view, ntfy priorities, daily Telegram summary. | [CHB-68](https://islomar.atlassian.net/browse/CHB-68) |
+| Sentry triage | Cloud Error Reporting, after the dial is raised. | [CHB-69](https://islomar.atlassian.net/browse/CHB-69) |
+| Design drift | Duplication, CRAP and architecture fitness gates. | [CHB-57](https://islomar.atlassian.net/browse/CHB-57) |
+| CI cost grows faster than PR count | CI cost guard from the start. | [CHB-56](https://islomar.atlassian.net/browse/CHB-56) |
 
 ## Kept different on purpose
 
-- Their Close step moves a merged ticket to Done. Ours moves it to Validating. See ADR-ad3e.
+- Their Close step moves a merged ticket to Done. Ours moves it to Validating. See [ADR-ad3e](../decisions/ADR-ad3e-definition-of-done.md).
 - Skipped: blocking new code comments, the release and certificate workflow, the mascot.

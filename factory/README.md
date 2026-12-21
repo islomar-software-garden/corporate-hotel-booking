@@ -78,7 +78,7 @@ flowchart TD
 
 ## Credentials: the 1Password service account
 
-`factory/bin/as-agent` and `factory/bin/jira` read their secrets from the 1Password vault `chb-factory` (CHB-97).
+[`factory/bin/as-agent`](bin/as-agent) and [`factory/bin/jira`](bin/jira) read their secrets from the 1Password vault `chb-factory` ([CHB-97](https://islomar.atlassian.net/browse/CHB-97)).
 It holds two items: the document `chb-factory-agent.2026-11-06.private-key` (the GitHub App key) and the API credential `chb-jira-claude.api-token` (the Jira email and token).
 
 They read it as the 1Password service account `chb-factory-agent`, which can only read that vault.
@@ -88,7 +88,7 @@ Its token is in the GNOME keyring, unlocked at login:
 secret-tool lookup service chb-factory key op-service-account-token
 ```
 
-`factory/op_service_account.py` reads it on every call and passes it as `OP_SERVICE_ACCOUNT_TOKEN` in the environment of the one `op` subprocess.
+[`factory/op_service_account.py`](op_service_account.py) reads it on every call and passes it as `OP_SERVICE_ACCOUNT_TOKEN` in the environment of the one `op` subprocess.
 It never reaches the parent shell, the command that as-agent runs, a file or the output.
 `op` then never asks the human's desktop app, so no approval pop-up appears and the human's other vaults are out of reach.
 
@@ -122,7 +122,7 @@ Human steps, about 5 minutes:
 4. If a leak was the reason, tell Claude, so it checks where the token appeared.
 5. Tell Claude in the chat: "token rotated". Claude writes the date on the rotation ticket and creates the next yearly rotation ticket.
 
-Tickets: CHB-121, CHB-123.
+Tickets: [CHB-121](https://islomar.atlassian.net/browse/CHB-121), [CHB-123](https://islomar.atlassian.net/browse/CHB-123).
 
 ## Acting as the agent
 
@@ -135,12 +135,13 @@ factory/bin/as-agent git push -u origin CHB-71-agent-token
 factory/bin/as-agent gh pr create --fill
 ```
 
-as-agent and `triage-review` turn every bare `CHB-<n>` in a PR, issue or review body, a comment or a `gh api` `body` field into a link to Jira; titles stay plain (`factory/jira_links.py`, CHB-257).
+as-agent and `triage-review` turn every bare `CHB-<n>` in a PR, issue or review body, a comment or a `gh api` `body` field into a link to Jira;
+titles stay plain ([`factory/jira_links.py`](jira_links.py), [CHB-257](https://islomar.atlassian.net/browse/CHB-257)).
 
 ### Auto-merge on agent PRs
 
-`factory/bin/as-agent gh pr create` (or `gh pr new`) enables auto-merge (squash) on the PR it opens (CHB-120).
-The step lives in `factory/as_agent.py` (`run`), so every agent gets it. Tests: `factory/tests/test_as_agent.py`.
+`factory/bin/as-agent gh pr create` (or `gh pr new`) enables auto-merge (squash) on the PR it opens ([CHB-120](https://islomar.atlassian.net/browse/CHB-120)).
+The step lives in [`factory/as_agent.py`](as_agent.py) (`run`), so every agent gets it. Tests: [`factory/tests/test_as_agent.py`](tests/test_as_agent.py).
 It runs `gh pr merge --auto --squash <PR URL>` with the App token.
 A merge by the App token triggers the push-to-`main` workflows, so `main` deploys. A merge by `GITHUB_TOKEN` would not.
 
@@ -171,16 +172,16 @@ If the PR opens but auto-merge fails, as-agent exits 5 and prints the command to
 The PR is open: do not create it again.
 
 as-agent warns on stderr when a `-F`, `--file` or `--body-file` path lies in a Claude Code `scratchpad` folder without a `CHB-<n>` folder, for example `<scratchpad>/pr.md`.
-Parallel agents that share one scratch folder overwrite each other's files (CHB-138). The warning never blocks the command.
-`factory/bin/jira` does not check its `--body-file` paths.
+Parallel agents that share one scratch folder overwrite each other's files ([CHB-138](https://islomar.atlassian.net/browse/CHB-138)). The warning never blocks the command.
+[`factory/bin/jira`](bin/jira) does not check its `--body-file` paths.
 
 ### Labelling agent PRs that conflict with main
 
-`.github/workflows/pr-updates.yml` runs on every push to `main` and on manual dispatch, as the agent App (CHB-172).
+[`.github/workflows/pr-updates.yml`](../.github/workflows/pr-updates.yml) runs on every push to `main` and on manual dispatch, as the agent App ([CHB-172](https://islomar.atlassian.net/browse/CHB-172)).
 Why: a conflicting PR runs no `pull_request` workflow, and the merge queue cannot take it.
 See `docs/knowledge/conflicting-agent-prs-need-the-agent-not-the-owner.md`.
 
-`factory/pr_updates.py` acts only on open PRs opened by the App (a `Bot` author named `chb-factory-agent`), into `main`, from this repository:
+[`factory/pr_updates.py`](pr_updates.py) acts only on open PRs opened by the App (a `Bot` author named `chb-factory-agent`), into `main`, from this repository:
 
 | PR state | Action |
 | --- | --- |
@@ -188,28 +189,28 @@ See `docs/knowledge/conflicting-agent-prs-need-the-agent-not-the-owner.md`.
 | Labelled `needs-rebase`, mergeable again | Removes the label. |
 | Mergeable `UNKNOWN` | Read again up to 3 times, 5 s apart; then left alone until the next push. |
 
-It rebases nothing. A PR behind `main` stays as it is, and the merge queue tests it on the latest `main` (ADR-2ba2).
+It rebases nothing. A PR behind `main` stays as it is, and the merge queue tests it on the latest `main` ([ADR-2ba2](../docs/decisions/ADR-2ba2-prs-must-be-up-to-date-with-main.md)).
 A conflicting Dependabot PR rebases on its own.
 
 The SessionStart sweep lists open agent PRs labelled `needs-rebase` as "resolve first".
-The agent rebases them locally, pushes through `factory/bin/as-agent` and removes the label.
-Tests: `factory/tests/test_pr_updates.py`, `factory/tests/test_validating_sweep.py`.
+The agent rebases them locally, pushes through [`factory/bin/as-agent`](bin/as-agent) and removes the label.
+Tests: [`factory/tests/test_pr_updates.py`](tests/test_pr_updates.py), [`factory/tests/test_validating_sweep.py`](tests/test_validating_sweep.py).
 
-The App key reaches the job only through the `agent-pr-updates` environment, which admits only `main` (ADR-d7b7, `infra/github/environments.tf`).
+The App key reaches the job only through the `agent-pr-updates` environment, which admits only `main` ([ADR-d7b7](../docs/decisions/ADR-d7b7-agent-github-identity.md), [`infra/github/environments.tf`](../infra/github/environments.tf)).
 Secrets there: `AGENT_APP_CLIENT_ID` and `AGENT_APP_PRIVATE_KEY`. Until both exist the job prints a notice and does nothing.
 The token asks for `pull-requests` write only.
-The label `needs-rebase` is a Terraform resource in `infra/github/labels.tf`.
+The label `needs-rebase` is a Terraform resource in [`infra/github/labels.tf`](../infra/github/labels.tf).
 
 ### Reporting auto-merge PRs that are stuck
 
-A PR labelled `dependencies:auto-merge` should merge with nobody acting. `.github/workflows/stuck-prs.yml` looks once a day for one that is still open after 24 hours (CHB-205).
-`factory/stuck_prs.py` comments on the PR why it waits and mentions the human. It comments again only when the reason changes.
+A PR labelled `dependencies:auto-merge` should merge with nobody acting. [`.github/workflows/stuck-prs.yml`](../.github/workflows/stuck-prs.yml) looks once a day for one that is still open after 24 hours ([CHB-205](https://islomar.atlassian.net/browse/CHB-205)).
+[`factory/stuck_prs.py`](stuck_prs.py) comments on the PR why it waits and mentions the human. It comments again only when the reason changes.
 
 | Reason | Meaning |
 | --- | --- |
 | `failing check: <name>` | A check or commit status of the head failed. |
 | `review required`, `changes requested` | The PR has no valid approval. |
-| `unresolved review threads` | The `main` ruleset refuses to merge until they are resolved (CHB-217). |
+| `unresolved review threads` | The `main` ruleset refuses to merge until they are resolved ([CHB-217](https://islomar.atlassian.net/browse/CHB-217)). |
 | `conflict` | The PR conflicts with `main`. |
 | `removed from the merge queue (<reason>), auto-merge is off` | GitHub removed the PR and switched auto-merge off. Put it back: `factory/bin/as-agent gh pr merge <n> --auto`. |
 | `auto-merge is off` | Auto-merge was never on, or a person switched it off. |
@@ -218,12 +219,12 @@ A PR labelled `dependencies:auto-merge` should merge with nobody acting. `.githu
 The job uses the job token only and can write only to pull requests. GitHub Issues are off, so the report is a comment, not an issue.
 The SessionStart sweep reads the same list live and shows it as "resolve first".
 List it by hand, with no comment: `python3 -I factory/stuck_prs.py --repo islomar-software-garden/corporate-hotel-booking --dry-run`.
-Tests: `factory/tests/test_stuck_prs.py`, `factory/tests/test_validating_sweep.py`.
+Tests: [`factory/tests/test_stuck_prs.py`](tests/test_stuck_prs.py), [`factory/tests/test_validating_sweep.py`](tests/test_validating_sweep.py).
 
 ### Cleaning up after finished PRs
 
 Each agent ticket leaves a git worktree, a local branch and a `chb-sandbox-nm-*` Docker volume (the sandbox's npm cache of the frontend).
-`make clean-worktrees` removes them once the PR is merged or closed (CHB-215, `factory/clean_worktrees.py`). It runs on the host: it needs git, `gh` and Docker.
+`make clean-worktrees` removes them once the PR is merged or closed ([CHB-215](https://islomar.atlassian.net/browse/CHB-215), [`factory/clean_worktrees.py`](clean_worktrees.py)). It runs on the host: it needs git, `gh` and Docker.
 `DRY_RUN=1 make clean-worktrees` prints the same lines and changes nothing.
 
 A worktree goes, with `git worktree remove` and then `git branch -D`, only when all of these hold:
@@ -236,11 +237,11 @@ A worktree goes, with `git worktree remove` and then `git branch -D`, only when 
 
 A volume goes when its name is `chb-sandbox-nm-<12 hex>`, no container uses it (`docker ps -a --filter volume=<name>`),
 and its hash matches no known checkout: the worktrees that stay, the main checkout, or a folder next to the main checkout.
-The hash cannot be reversed, so the volume of a checkout elsewhere on disk is removed too. `.devcontainer/run` makes a new one on its next run.
+The hash cannot be reversed, so the volume of a checkout elsewhere on disk is removed too. [`.devcontainer/run`](../.devcontainer/run) makes a new one on its next run.
 
 It never pushes or deletes a remote branch. A failed removal keeps the branch and the volume of that worktree, and the command exits 1.
 The SessionStart sweep prints one line when there is something to clean.
-Tests: `factory/tests/test_clean_worktrees.py`.
+Tests: [`factory/tests/test_clean_worktrees.py`](tests/test_clean_worktrees.py).
 
 ## Subagent models
 
@@ -250,7 +251,7 @@ Lookups and mechanical briefs stay on the default.
 
 ## Acting in Jira as the agent
 
-`factory/bin/jira` calls the Jira REST API of `islomar.atlassian.net` as the Claude account ("Claude (CHB agent)"), CHB-107.
+[`factory/bin/jira`](bin/jira) calls the Jira REST API of `islomar.atlassian.net` as the Claude account ("Claude (CHB agent)"), [CHB-107](https://islomar.atlassian.net/browse/CHB-107).
 Its email and API token are read from the 1Password item `chb-jira-claude.api-token` (fields `username` and `credential`, vault `chb-factory`) on every call, with one `op` call as the service account.
 The Jira token stays inside the Python process: never printed, written to a file or passed to another command.
 The human's `acli` login is global state and is not touched.
@@ -278,7 +279,7 @@ factory/bin/jira link CHB-88 --blocked-by CHB-146   # a "Blocks" link: CHB-146 b
 factory/bin/jira parent CHB-12 CHB-27   # moves CHB-12 under the epic CHB-27; refuses a target that is not an epic, and a ticket that is one
 ```
 
-Text files are Markdown: the wrapper renders headings, lists, task lists, `code`, bold and links, and links CHB keys and PR numbers (`text_to_adf` in `factory/jira.py`).
+Text files are Markdown: the wrapper renders headings, lists, task lists, `code`, bold and links, and links CHB keys and PR numbers (`text_to_adf` in [`factory/jira.py`](jira.py)).
 A file that is not valid UTF-8, an empty summary or an empty comment body exits 2 before the wrapper reads 1Password.
 
 `search` reads only CHB. It sends `project = CHB AND (<jql>)`, with a trailing `ORDER BY` kept outside the parentheses.
@@ -293,34 +294,34 @@ The new section is a level-2 heading and the body. In the body, lines that start
 It sends every other part of the description back unchanged. It refuses a description with two such headings.
 It reads, then writes: it overwrites an edit that someone else makes between the two requests.
 With `--first` the section goes at the top instead, and an old copy of it is removed wherever it was.
-The heading "Why it matters" always goes first, with or without `--first` (CHB-148).
-In a section headed "Acceptance criteria (Validating)", each "When:" line needs a "Speed up:" line before the next "When:" line (CHB-133).
+The heading "Why it matters" always goes first, with or without `--first` ([CHB-148](https://islomar.atlassian.net/browse/CHB-148)).
+In a section headed "Acceptance criteria (Validating)", each "When:" line needs a "Speed up:" line before the next "When:" line ([CHB-133](https://islomar.atlassian.net/browse/CHB-133)).
 
-`create` refuses a description that does not open with a non-empty "Why it matters" section (exit 2, before 1Password and any request, CHB-148).
+`create` refuses a description that does not open with a non-empty "Why it matters" section (exit 2, before 1Password and any request, [CHB-148](https://islomar.atlassian.net/browse/CHB-148)).
 The first node must be a heading with exactly that text, and text must follow before the next heading of the same or a higher level.
 
-The pull list is the board column "Ready", or "To Do" on a board without that column (`pull_list`, CHB-153). The board was renamed on 2026-11-10.
+The pull list is the board column "Ready", or "To Do" on a board without that column (`pull_list`, [CHB-153](https://islomar.atlassian.net/browse/CHB-153)). The board was renamed on 2026-11-10.
 The "Ready" column holds two statuses, "To Do" (10003) and "Ready" (10010); "Backlog" holds status 10009.
 Backlog is never sorted, never "next" and never the top ticket. A ticket leaves Backlog only for the pull list, Done or Discarded: any other move exits 4.
 `transition` takes a status name or, when no status has that name, a column name.
 `create` puts a new ticket in Backlog when the board has that column: it reads the new ticket's status and moves it only when Jira put it elsewhere.
 Every failure after the ticket exists is a notice with exit 0, so nobody creates it twice.
 
-Definition of Ready (CHB-154). Every ticket has a section headed "Definition of Ready" with six Jira checkboxes (an ADF `taskList`), right after "Why it matters".
+Definition of Ready ([CHB-154](https://islomar.atlassian.net/browse/CHB-154)). Every ticket has a section headed "Definition of Ready" with six Jira checkboxes (an ADF `taskList`), right after "Why it matters".
 The heading takes the level of the "Why it matters" heading. Without that section the checklist goes first.
 `create` adds it. `checklist CHB-<n> ...` or `checklist --open` adds it to tickets without it, from a fresh read of each ticket, and changes no other node.
 It skips epics, prints one line per key and a count, and leaves a ticket with two such sections alone (exit 1 at the end).
 `tick CHB-<n> <box>` ticks one judgment box: `why`, `trigger`, `decision` or `small`. It changes only that box's `state`; ids and text stay.
-`acceptance` and `unblocked` are verified boxes: `tick` refuses them (exit 2). A box is found by the start of its text (`Box.prefix` in `jira.py`).
+`acceptance` and `unblocked` are verified boxes: `tick` refuses them (exit 2). A box is found by the start of its text (`Box.prefix` in [`jira.py`](jira.py)).
 `ready CHB-<n> --trigger "<which trigger and its evidence>"` is the only way from Backlog to the pull list.
-Trigger 5 (the text starts with `5`) is accepted only while Ready is below its board minimum; otherwise `ready` exits 4 and writes nothing (CHB-164).
+Trigger 5 (the text starts with `5`) is accepted only while Ready is below its board minimum; otherwise `ready` exits 4 and writes nothing ([CHB-164](https://islomar.atlassian.net/browse/CHB-164)).
 It refuses (exit 4, naming each open box) a missing checklist, an unticked judgment box, a description without a "Why it matters" first section,
 no acceptance criteria, or an open blocker. A ticked box does not replace its check. On a ticket outside Backlog it exits 2.
 When every box passes, it ticks the verified boxes, moves the ticket and comments `Moved to Ready. Trigger: <text>`. A failed comment exits 1 and says the ticket moved.
 `transition` refuses a move from Backlog to the pull list, and any `--trigger` (exit 2, before any request); both messages name `ready`.
 `create --ready` and `create --trigger` exit 2 before any request: tick the boxes, then run `ready`.
 
-Expedite (CHB-157). `create --expedite "<case>: <evidence>"` creates the ticket with priority Highest and moves it straight to In Progress.
+Expedite ([CHB-157](https://islomar.atlassian.net/browse/CHB-157)). `create --expedite "<case>: <evidence>"` creates the ticket with priority Highest and moves it straight to In Progress.
 The case is one of `production bug`, `pipeline broken` or `secret leak`; any other reason, or `--priority` next to `--expedite`, exits 2 before 1Password.
 It reads the open tickets first and exits 4, with no write, while another ticket with priority Highest is open.
 The move skips `before_transition`: it passes Backlog and Ready and every column limit, so a full column goes over its max by one.
@@ -330,7 +331,7 @@ A failed comment or assign after the move is a notice that names the command to 
 After the move it reads the open tickets again and prints `more than one open expedite ticket: ...` when two agents created one at the same moment.
 `priority CHB-<n> Highest` and `create --priority Highest` exit 2 and name `create --expedite`.
 
-`sort-todo` ranks the pull list in the order of `docs/process/kanban.md`, Ready (CHB-148): tickets in `top_queue` (they can start) first, High, then Medium, then Low;
+`sort-todo` ranks the pull list in the order of [`docs/process/kanban.md`](../docs/process/kanban.md), Ready ([CHB-148](https://islomar.atlassian.net/browse/CHB-148)): tickets in `top_queue` (they can start) first, High, then Medium, then Low;
 then the other non-epic tickets (blocked by an open ticket); then epics. Each group keeps its rank order. A missing priority counts as Medium.
 Readiness comes from `top_queue` only, so a change to the dependency rule changes the sort too.
 It sends no request when the pull list is already sorted. Otherwise it ranks the new top ticket before the old one,
@@ -352,7 +353,7 @@ A key outside CHB or a ticket linked to itself exits 2 before the wrapper reads 
 It never removes a link: the human does that in the Jira UI.
 
 Exit codes: 0 done, 1 Jira refused or failed, 2 usage error, 3 no credential (no service account token in the keyring, or `op` failed), 4 a board rule blocks the transition,
-5 a WIP limit blocks the move, 6 the move is done and Ready is below its minimum (CHB-164).
+5 a WIP limit blocks the move, 6 the move is done and Ready is below its minimum ([CHB-164](https://islomar.atlassian.net/browse/CHB-164)).
 On 3 the agent stops and reports. On 4 the ticket does not move: the agent comments on it and reports.
 On 5 the ticket does not move: the agent runs the wait command that `transition` prints, in the background.
 On 6 the ticket moved: the agent refills Ready from the candidates that `transition` prints.
@@ -372,25 +373,25 @@ The 1Password service account narrows who can read it to processes that can read
 
 ### Board rules on transition
 
-`before_transition` in `jira.py` runs before every transition (CHB-108). It exits 4 (exit 5 for the two full-column cases below) and does not move the ticket when:
+`before_transition` in [`jira.py`](jira.py) runs before every transition ([CHB-108](https://islomar.atlassian.net/browse/CHB-108)). It exits 4 (exit 5 for the two full-column cases below) and does not move the ticket when:
 
 - the target status is Validating and the description has no section headed "Acceptance criteria (Validating)" with text under it;
 - the target status is Needs human and the description has no section headed "Needs human: steps" (or the older `Needs human: owner steps`) with text under it;
 - the move starts work: the target is In Progress and the ticket comes from a column outside started work (Ready, Done, Discarded). A start from Backlog is refused.
-  It is blocked while In Progress, In Review or Validating has a max on the board and holds that many other CHB tickets or more (CHB-127).
+  It is blocked while In Progress, In Review or Validating has a max on the board and holds that many other CHB tickets or more ([CHB-127](https://islomar.atlassian.net/browse/CHB-127)).
   The message names every full column, its count, its limit and its tickets;
 - the target is Needs human and that column has a max and already holds that many other CHB tickets;
-- the target is the pull list (Ready), the ticket is not an epic, and Ready has a max and already holds that many other tickets (CHB-157).
+- the target is the pull list (Ready), the ticket is not an epic, and Ready has a max and already holds that many other tickets ([CHB-157](https://islomar.atlassian.net/browse/CHB-157)).
   This covers `ready` and a move back into Ready. The check runs before `ready` ticks any box.
   The message names the tickets in Ready and the command that moves one back to Backlog to make room;
 - the move starts work from the pull list, passes the limits, and the ticket is not the top ticket of the pull list,
-  or is the top ticket without a "Why it matters" first section, without acceptance criteria or with a judgment box of its Definition of Ready unticked (CHB-125, CHB-148, CHB-187).
+  or is the top ticket without a "Why it matters" first section, without acceptance criteria or with a judgment box of its Definition of Ready unticked ([CHB-125](https://islomar.atlassian.net/browse/CHB-125), [CHB-148](https://islomar.atlassian.net/browse/CHB-148), [CHB-187](https://islomar.atlassian.net/browse/CHB-187)).
   `start_gaps` holds these three checks. The Stop hook and the `next:` line read it too, so none names a ticket the start refuses.
-  A start that passes every check assigns the ticket to the agent account before the move (CHB-187): `PUT /rest/api/3/issue/<key>/assignee` with the account of `GET /rest/api/3/myself`.
+  A start that passes every check assigns the ticket to the agent account before the move ([CHB-187](https://islomar.atlassian.net/browse/CHB-187)): `PUT /rest/api/3/issue/<key>/assignee` with the account of `GET /rest/api/3/myself`.
   A ticket already assigned to the agent gets no write. A refused start writes nothing. A move back into In Progress assigns nobody.
-  The top ticket and acceptance criteria are defined in `docs/process/kanban.md`, Ready.
+  The top ticket and acceptance criteria are defined in [`docs/process/kanban.md`](../docs/process/kanban.md), Ready.
   One search, `statusCategory != Done ORDER BY Rank ASC`, gives the rank order and the open tickets.
-  The search also returns each ticket's `issuelinks`. A ticket is blocked by every ticket on an "is blocked by" link of type "Blocks" that is still open (`open_blockers`, CHB-151).
+  The search also returns each ticket's `issuelinks`. A ticket is blocked by every ticket on an "is blocked by" link of type "Blocks" that is still open (`open_blockers`, [CHB-151](https://islomar.atlassian.net/browse/CHB-151)).
   "Depends on" text is not read.
   A blocked ticket, an epic or a ticket missing from the search is refused first, with no write.
   Then the check sorts the pull list (`sort-todo`, a rank write before the move) and takes the top ticket from the sorted order, without a second search.
@@ -406,7 +407,7 @@ No other move is limited. Moves into In Review and Validating record a PR or a m
 A move back into In Progress from In Review, Validating or Needs human is not new work and is not limited.
 A failed board read or open-ticket search exits 1 and does not move the ticket.
 After a move out of a column that leaves it below its board min, `transition` prints `In Progress is below its minimum (0/1)` and exits 0.
-Ready is a quota (CHB-164). After any move between columns, while Ready holds fewer than its min, `transition` and `ready` print
+Ready is a quota ([CHB-164](https://islomar.atlassian.net/browse/CHB-164)). After any move between columns, while Ready holds fewer than its min, `transition` and `ready` print
 `Ready is below its minimum (<count>/<min>): refill it from Backlog now ...`, then one line per refill candidate, and exit 6 after the move.
 A candidate is a Backlog ticket that is no epic and has no open blocker: `CHB-30 (High): missing Acceptance criteria`, or `complete`. The list is as long as Ready lacks tickets,
 highest priority first, then rank order. Exit 6 means "done, now refill"; it repeats on every later move until Ready is back at its min. A failed read of the count is a notice and exit 0.
@@ -415,14 +416,14 @@ After every move between columns it prints the free In Progress slots and the ne
 The next tickets come in the sorted order (`todo_order`), the same order the start check uses.
 It prints no such line when In Progress has no max, or when In Progress, In Review or Validating is at its max.
 The moved ticket is counted in its new column, never in its old one, and is never "next".
-It blocks the pull-list tickets it has "Blocks" links to unless it moved to Done or Discarded, whatever the search still shows (CHB-143).
+It blocks the pull-list tickets it has "Blocks" links to unless it moved to Done or Discarded, whatever the search still shows ([CHB-143](https://islomar.atlassian.net/browse/CHB-143)).
 The start check and this line take the top tickets from one function, `top_queue`, through `todo_order`.
 If a count fails, `transition` prints a notice instead and still exits 0: the ticket has moved.
 Two agents that move tickets at the same moment can both pass the check. The human overrides a limit in the Jira UI, with a comment.
 
 ### Hook against raw Jira writes
 
-`.claude/settings.json` runs `factory/hooks/deny_raw_jira_writes.py` before every Bash command of a Claude Code session started in this repository.
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/deny_raw_jira_writes.py`](hooks/deny_raw_jira_writes.py) before every Bash command of a Claude Code session started in this repository.
 It exits 2, which denies the command, for:
 
 - an `acli jira` command that does not only read. Reads are view, search, list, get and `auth status`. The hook denies any other command, known or not, and `--help` on a write subcommand;
@@ -437,8 +438,8 @@ Sessions started in another directory do not load this hook.
 
 Thirteen hooks guard a Claude Code session, and each section below describes one.
 The diagram puts them side by side by Claude Code event, so a denied command or a refused end of turn can be traced to its hook.
-Each node names the hook file, the tool matcher of `.claude/settings.json` and what the hook blocks or reports.
-`factory/tests/test_readme_diagrams.py` fails when a registered hook is missing from the diagram.
+Each node names the hook file, the tool matcher of [`.claude/settings.json`](../.claude/settings.json) and what the hook blocks or reports.
+[`factory/tests/test_readme_diagrams.py`](tests/test_readme_diagrams.py) fails when a registered hook is missing from the diagram.
 
 ```mermaid
 flowchart TD
@@ -474,13 +475,13 @@ flowchart TD
 
 ## Hook: commands for the human work from any folder
 
-`.claude/settings.json` runs `factory/hooks/check_owner_commands.py` when the agent finishes a reply (Stop hook, CHB-126).
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/check_owner_commands.py`](hooks/check_owner_commands.py) when the agent finishes a reply (Stop hook, [CHB-126](https://islomar.atlassian.net/browse/CHB-126)).
 On 2026-11-07 the agent gave the human `cp <backup> .git/config`. The human ran it from another repository's folder, and that repository's config was overwritten.
 
 The hook reads the shell code blocks of the reply (no language, or `sh`, `bash`, `shell`, `zsh`, `console`). It sends the agent back to rewrite a command that depends on the current folder:
 
 - `git` or `make` without `-C`, or a `cd` to a relative folder;
-- a program called by a relative path, such as `factory/bin/jira`;
+- a program called by a relative path, such as [`factory/bin/jira`](bin/jira);
 - `cp`, `mv`, `rm`, `ln`, `tee`, `touch`, `mkdir`, `chmod`, `chown`, `truncate`, `install`, `rsync`, `rmdir`, `sed -i`, `>` or `>>` with a relative path.
 
 These pass: a command after `cd /absolute/folder` in the same block, a line that starts with `!` (Claude Code runs it in the session folder), inline code, and any block in another language.
@@ -490,46 +491,47 @@ The hook blocks once per reply and never on bad input, so it cannot loop. Like t
 
 ## Hook: act on the WIP minimums
 
-`.claude/settings.json` runs `factory/hooks/check_wip_minimums.py` when the agent finishes a reply (Stop hook, CHB-162).
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/check_wip_minimums.py`](hooks/check_wip_minimums.py) when the agent finishes a reply (Stop hook, [CHB-162](https://islomar.atlassian.net/browse/CHB-162)).
 On 2026-11-10 the agent ended its turn four times with the wrapper's "below its minimum" line on screen, and the human had to push it.
 
 The hook reads the column minimums from the board and the open tickets as the agent account (one 1Password read, two Jira reads). It exits 2 with a reason when:
 
-- In Progress is below its minimum and Ready has a ticket that a start accepts (`jira.startable`, CHB-187). The reason names the top ticket and the `transition` command.
+- In Progress is below its minimum and Ready has a ticket that a start accepts (`jira.startable`, [CHB-187](https://islomar.atlassian.net/browse/CHB-187)). The reason names the top ticket and the `transition` command.
   A start takes only the top ticket, so when it lacks a section or a ticked Definition of Ready box, the reason says no Ready ticket can start
   and lists each Ready ticket that no blocker holds back but that has a gap, with what it lacks, as `CHB-44 lacks acceptance criteria`.
   It stays quiet while In Progress, In Review or Validating is at its max.
-- Ready is below its minimum (CHB-164). No reply text passes this; the reason lists the refill candidates, as `transition` does.
-- A Validating ticket has a due item and the agent account has no comment on it from the current day (CHB-163). "Due" is as `validating_sweep.py` defines it
-  (CHB-140): the earliest absolute date of a "When:" line has passed. The day is the Europe/Madrid day. The reason names each ticket and each due item.
+- Ready is below its minimum ([CHB-164](https://islomar.atlassian.net/browse/CHB-164)). No reply text passes this; the reason lists the refill candidates, as `transition` does.
+- A Validating ticket has a due item and the agent account has no comment on it from the current day ([CHB-163](https://islomar.atlassian.net/browse/CHB-163)). "Due" is as `validating_sweep.py` defines it
+  ([CHB-140](https://islomar.atlassian.net/browse/CHB-140)): the earliest absolute date of a "When:" line has passed. The day is the Europe/Madrid day. The reason names each ticket and each due item.
   Items not yet due, "When:" lines without a date and tickets without the section never block. Comments are read only for tickets with a due item, through the same Jira client.
   A failed comment read prints one line and skips this check; the WIP checks still run. To pass: check the item in the live system and comment the evidence with `factory/bin/jira comment`.
-- An In Review ticket has a merged PR into `main` and no open PR (CHB-179). The PR is the one whose branch is `CHB-<n>-<slug>` or whose title starts `CHB-<n>:`.
+- An In Review ticket has a merged PR into `main` and no open PR ([CHB-179](https://islomar.atlassian.net/browse/CHB-179)). The PR is the one whose branch is `CHB-<n>-<slug>` or whose title starts `CHB-<n>:`.
   The reason names the ticket, the PR and the move to Validating. A ticket with an open PR, or with no PR found, never blocks.
   The SessionStart sweep (`validating_sweep.py`) lists the same tickets with the PR number and merge time. A failed GitHub read prints one line and skips this check.
 
 It fails open with one line on stderr when Jira or 1Password cannot be reached. It refuses once per session for the same findings: the second stop with the same findings passes
-(state in `<temp dir>/chb-wip-minimums-<uid>/`, folder override `CHB_WIP_MINIMUMS_STATE_DIR`). Like the other hooks it is a guardrail: it reads the board, not the reply text (CHB-164).
+(state in `<temp dir>/chb-wip-minimums-<uid>/`, folder override `CHB_WIP_MINIMUMS_STATE_DIR`). Like the other hooks it is a guardrail: it reads the board, not the reply text ([CHB-164](https://islomar.atlassian.net/browse/CHB-164)).
 
 `factory/bin/jira transition` exits 5 for a WIP limit (a full In Progress, In Review, Validating or Needs human) and 4 for every other board refusal. The exit 5 message names a wait command:
 a bash loop that retries the move every 120 seconds while the exit code is 5. It ends at once on any other code (0 moved; 4 not the top ticket, a missing section or a blocked ticket, printed),
 and after 60 minutes it prints that the slot is still full and exits 1. The agent runs it in the background.
-`transition` and `ready` exit 6 when the move is done and Ready is below its minimum (CHB-164). It is not a refusal: nothing waits for it, and the wait command passes it on as the exit of a finished move.
+`transition` and `ready` exit 6 when the move is done and Ready is below its minimum ([CHB-164](https://islomar.atlassian.net/browse/CHB-164)).
+It is not a refusal: nothing waits for it, and the wait command passes it on as the exit of a finished move.
 
 ## Hook: triage review findings of agent PRs
 
-`.claude/settings.json` runs `factory/hooks/check_untriaged_reviews.py` when the agent finishes a reply (Stop hook, CHB-209).
-On 2026-11-19 PRs #139 and #140 sat blocked after the human's approval: the agent had not triaged the review, so the required `triage` check stayed red.
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/check_untriaged_reviews.py`](hooks/check_untriaged_reviews.py) when the agent finishes a reply (Stop hook, [CHB-209](https://islomar.atlassian.net/browse/CHB-209)).
+On 2026-11-19 PRs [#139](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/139) and [#140](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/140) sat blocked after the human's approval: the agent had not triaged the review, so the required `triage` check stayed red.
 
 The hook lists the open PRs of `chb-factory-agent[bot]` and reads the comments of each with `gh` (read only, by repository path).
 It calls `triage_review.evaluate`, the function of the required `triage` check, so the hook and the check agree on what "untriaged" means.
 It exits 2 when the latest review comment of a PR has findings and no triage comment for the reviewed SHA, or the review is truncated.
-It does not compare the review with the PR head: a review older than the head fails the check, but the agent can only wait for the reviewer, so the hook lets the turn end (CHB-195).
+It does not compare the review with the PR head: a review older than the head fails the check, but the agent can only wait for the reviewer, so the hook lets the turn end ([CHB-195](https://islomar.atlassian.net/browse/CHB-195)).
 The reason names each PR and the commands `factory/bin/triage-review <PR>` and `factory/bin/triage-review <PR> --file FILE`.
 A review with no findings, a PR of another author and a closed PR never block.
 
-It also exits 2 while an open agent PR has an unresolved review thread from any reviewer (CHB-217).
-On 2026-11-20 PR #142 waited for hours, approved and green: the `main` ruleset refuses to merge while a review thread is unresolved, and GitHub Copilot's reviewer had left two.
+It also exits 2 while an open agent PR has an unresolved review thread from any reviewer ([CHB-217](https://islomar.atlassian.net/browse/CHB-217)).
+On 2026-11-20 PR [#142](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/142) waited for hours, approved and green: the `main` ruleset refuses to merge while a review thread is unresolved, and GitHub Copilot's reviewer had left two.
 After the comment reads, one GraphQL call reads `reviewThreads` of every agent PR by its node ID, so it works under any repository name.
 Each unresolved thread, outdated or not, names the PR, the thread ID, the file, the author and the first words of its first comment, flattened to one line between `<<<` and `>>>`.
 Any GitHub user can write that text, so the agent reads it as data. The hook removes every `<` and `>` from it.
@@ -543,11 +545,11 @@ A GraphQL error prints one warning and drops only the thread lines: untriaged fi
 It fails open: a GitHub error (no `gh`, a 6-second timeout, a failed call, output that is not JSON) prints one line to stderr and lets the turn end.
 All calls share a 20-second deadline, below the 30-second hook timeout, so the hook warns before Claude Code would kill it.
 It refuses once per session for the same findings, and a new review refuses again
-(state in `<temp dir>/chb-untriaged-reviews-<uid>/`, folder override `CHB_UNTRIAGED_REVIEWS_STATE_DIR`). Tests: `factory/tests/test_check_untriaged_reviews.py`.
+(state in `<temp dir>/chb-untriaged-reviews-<uid>/`, folder override `CHB_UNTRIAGED_REVIEWS_STATE_DIR`). Tests: [`factory/tests/test_check_untriaged_reviews.py`](tests/test_check_untriaged_reviews.py).
 
 ## Hook: call the person "the human"
 
-`.claude/settings.json` runs `factory/hooks/check_human_word.py` when the agent finishes a reply (Stop hook, CHB-194).
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/check_human_word.py`](hooks/check_human_word.py) when the agent finishes a reply (Stop hook, [CHB-194](https://islomar.atlassian.net/browse/CHB-194)).
 On 2026-11-13 the human asked to be called "the human" everywhere: in the chat, Jira, docs and commit messages.
 
 The hook reads the reply text in `last_assistant_message`, outside fenced code blocks and inline code.
@@ -557,19 +559,19 @@ To quote the old word, put it in backticks.
 
 It fails open: bad input, an unusable state folder or any other error prints at most one line and lets the turn end.
 It refuses once per session for the same findings (state in `<temp dir>/chb-human-word-<uid>/`, folder override `CHB_HUMAN_WORD_STATE_DIR`).
-Tests: `factory/tests/test_check_human_word.py`. The repository check is `scripts/tests/test_human_word.py`.
+Tests: [`factory/tests/test_check_human_word.py`](tests/test_check_human_word.py). The repository check is [`scripts/tests/test_human_word.py`](../scripts/tests/test_human_word.py).
 
 ## Hook: no personal agent memory
 
-`.claude/settings.json` runs `factory/hooks/deny_agent_memory_writes.py` before every Write, Edit, MultiEdit and NotebookEdit call (CHB-136).
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/deny_agent_memory_writes.py`](hooks/deny_agent_memory_writes.py) before every Write, Edit, MultiEdit and NotebookEdit call ([CHB-136](https://islomar.atlassian.net/browse/CHB-136)).
 On 2026-11-07 a session saved a work-in-progress snapshot to Claude Code's per-user memory. It went stale within a day, and a later session read it.
 
-The hook denies any path under `.claude/projects/<project>/memory/`. Work state goes in Jira with `factory/bin/jira`. Learnings go in `docs/knowledge/`, a hook or a check (ADR-eedb).
+The hook denies any path under `.claude/projects/<project>/memory/`. Work state goes in Jira with [`factory/bin/jira`](bin/jira). Learnings go in [`docs/knowledge/`](../docs/knowledge/), a hook or a check ([ADR-eedb](../docs/decisions/ADR-eedb-learnings-live-in-the-repo.md)).
 Writes through Bash (`>`, `cp`, `sed -i`) are not covered: the hook stops accidents, not a deliberate bypass.
 
 ## Hook: branch names follow the ticket key
 
-`.claude/settings.json` runs `factory/hooks/deny_bad_branch_names.py` before every Bash command (CHB-54).
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/deny_bad_branch_names.py`](hooks/deny_bad_branch_names.py) before every Bash command ([CHB-54](https://islomar.atlassian.net/browse/CHB-54)).
 One Jira ticket per branch, named `CHB-<n>-<slug>`: `^CHB-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*$`.
 
 The hook exits 2 when one of these commands names a branch that does not match:
@@ -585,7 +587,7 @@ The hook denies a plain `git push origin <tag>`. Push the tag as `refs/tags/<tag
 
 ## Hook: related tests only while iterating
 
-`.claude/settings.json` runs `factory/hooks/deny_full_test_suite.py` before every Bash command (CHB-54).
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/deny_full_test_suite.py`](hooks/deny_full_test_suite.py) before every Bash command ([CHB-54](https://islomar.atlassian.net/browse/CHB-54)).
 It denies a bare full-suite run and names the related-test form:
 
 - `pytest`, `python -m pytest` or `uv run pytest` without a path (a word with `/` or `::`, or ending in `.py`), `-k` or `--lf`. A marker (`-m slow`) does not narrow the run;
@@ -593,15 +595,15 @@ It denies a bare full-suite run and names the related-test form:
 - `python3 -m unittest` or `python3 -m unittest discover` without `-s <folder>`, `-p <pattern>`, `-k`, a module or a file.
 
 A path of `.` counts as no filter. A number does not count as a Vitest filter: it is likely the value of an option such as `--retry 2`.
-`make check` (everything) and `make test` (only the tests) run the full suite and stay allowed: CLAUDE.md requires `make check` before every commit.
+`make check` (everything) and `make test` (only the tests) run the full suite and stay allowed: [CLAUDE.md](../CLAUDE.md) requires `make check` before every commit.
 
-The two Bash hooks drop redirections (`2>&1`, `> file`, `2>/dev/null`) and strip `rtk`, `rtk proxy`, `factory/bin/as-agent`, `env`, `uv run`, `npx` and `python -m` before they read a command.
+The two Bash hooks drop redirections (`2>&1`, `> file`, `2>/dev/null`) and strip `rtk`, `rtk proxy`, [`factory/bin/as-agent`](bin/as-agent), `env`, `uv run`, `npx` and `python -m` before they read a command.
 Like the Jira hook, they read the command text only, deny on unreadable input or an internal error, and let the command run if `python3` cannot start.
 They split a command with unbalanced quotes, such as a heredoc with an apostrophe, on spaces and separators instead.
 
 ## Hook: third-party code runs in the sandbox container
 
-`.claude/settings.json` runs `factory/hooks/route_to_sandbox.py` before every Bash command (CHB-31).
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/route_to_sandbox.py`](hooks/route_to_sandbox.py) before every Bash command ([CHB-31](https://islomar.atlassian.net/browse/CHB-31)).
 Package installs, linters and test runners run code from npm and PyPI. On the host that code could read the human's keyring, 1Password and home folder.
 The hook denies them on the host and names the sandbox form, `.devcontainer/run <command>`:
 
@@ -610,36 +612,36 @@ The hook denies them on the host and names the sandbox form, `.devcontainer/run 
   `make lint-backend`, `make lint-frontend`, `make test-backend`, `make test-frontend`, `make test-scripts`, `make format`, `make mutate`.
 
 Wrappers such as `timeout`, `nice -n 5`, `env -u X`, `xargs` and `sudo` are skipped with their options.
-Allowed: the `.devcontainer/run` of a worktree of this repository, resolved after any literal `cd`.
+Allowed: the [`.devcontainer/run`](../.devcontainer/run) of a worktree of this repository, resolved after any literal `cd`.
 Also allowed: other `make` targets (`dev`, `up` and `e2e` start Docker themselves), stdlib Python such as `python3 -I -m unittest`.
 It does not see a tool called inside `bash -c "..."`, `eval` or a script.
-The related-tests hook reads the command behind `.devcontainer/run`, so a bare full-suite run in the container is denied too. The sandbox container is described in README.md, "Sandbox container".
+The related-tests hook reads the command behind [`.devcontainer/run`](../.devcontainer/run), so a bare full-suite run in the container is denied too. The sandbox container is described in [README.md](../README.md), "Sandbox container".
 
 ## Hook: warn on repeated edits of one file
 
-`.claude/settings.json` runs `factory/hooks/warn_edit_loops.py` after every Write, Edit and MultiEdit call (PostToolUse, CHB-54).
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/warn_edit_loops.py`](hooks/warn_edit_loops.py) after every Write, Edit and MultiEdit call (PostToolUse, [CHB-54](https://islomar.atlassian.net/browse/CHB-54)).
 It counts the edits of each file per session. On the 5th and 8th edit it adds context for the agent:
 "5th edit of <file> this session: step back, re-read the failing test and the plan before editing again."
 
 The counts live in `<temp dir>/chb-edit-loops-<uid>/<session id>.json`. The env var `CHB_EDIT_LOOP_STATE_DIR` overrides the folder.
 The hook refuses a folder that is a symlink, belongs to another user or is open to others, and opens the state file without following symlinks.
 The hook never blocks. Bad input, an unreadable state file or an internal error gives no warning and exit 0.
-`make clean-dev` runs `warn_edit_loops.py --prune`: it removes state files older than 7 days (CHB-138).
+`make clean-dev` runs `warn_edit_loops.py --prune`: it removes state files older than 7 days ([CHB-138](https://islomar.atlassian.net/browse/CHB-138)).
 The temp folder follows `TMPDIR`, so a session with another `TMPDIR` keeps its state elsewhere. Run the prune with the same `TMPDIR`.
 
 ## Hook: no harness edits in feature tickets
 
-`.claude/settings.json` runs `factory/hooks/deny_harness_edits.py` before every Write, Edit, MultiEdit, NotebookEdit and Bash call (CHB-30, Bash in CHB-165).
-CLAUDE.md: do not edit `.claude/`, `factory/` or `.github/` as part of a feature ticket.
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/deny_harness_edits.py`](hooks/deny_harness_edits.py) before every Write, Edit, MultiEdit, NotebookEdit and Bash call ([CHB-30](https://islomar.atlassian.net/browse/CHB-30), Bash in [CHB-165](https://islomar.atlassian.net/browse/CHB-165)).
+[CLAUDE.md](../CLAUDE.md): do not edit [`.claude/`](../.claude/), [`factory/`](./) or [`.github/`](../.github/) as part of a feature ticket.
 
 The hook denies the edit when all of these hold:
 
 - the path's first folder, relative to the top of its own git worktree, is `.claude`, `factory` or `.github`;
 - that worktree's branch is `CHB-<n>-...`;
-- CHB-<n> is a product epic, or its Jira parent is one. The product epics are CHB-4, CHB-14, CHB-19 and CHB-50 (`PRODUCT_EPICS` in the hook, set by the human).
+- CHB-<n> is a product epic, or its Jira parent is one. The product epics are [CHB-4](https://islomar.atlassian.net/browse/CHB-4), [CHB-14](https://islomar.atlassian.net/browse/CHB-14), [CHB-19](https://islomar.atlassian.net/browse/CHB-19) and [CHB-50](https://islomar.atlassian.net/browse/CHB-50) (`PRODUCT_EPICS` in the hook, set by the human).
 
 These pass: tickets of other epics, tickets without a parent, `main`, `worktree-agent-...` and any other branch (the branch name hook guards names), and paths outside a git repository.
-A file under `<repo>/.claude/worktrees/agent-x/` belongs to that worktree, so `backend/` files there pass.
+A file under `<repo>/.claude/worktrees/agent-x/` belongs to that worktree, so [`backend/`](../backend/) files there pass.
 The hook resolves symlinks first, also the file's own, so a link into a harness folder counts as the harness path.
 
 The hook calls `factory/bin/jira view CHB-<n>` only for a harness path, with a 20-second timeout.
@@ -647,8 +649,8 @@ It caches the parent per branch in `<temp dir>/chb-harness-epics-<uid>/<branch>.
 A folder that is a symlink, belongs to another user or is open to others is not used. Cache files open without following symlinks.
 The cache never expires. If a ticket moves to another epic, delete its branch file.
 If the Jira read fails (no token, timeout, HTTP error), the hook denies the edit and names `factory/bin/jira view CHB-<n>`. A failure is not cached.
-If `git` times out (10 seconds) or does not start, the hook denies an edit of a harness path and says so (CHB-152). Other paths never call `git`.
-A Bash command is parsed by `factory/hooks/harness_bash_writes.py` for the paths it may write, and each path gets the verdict of an Edit of that path (same reason text).
+If `git` times out (10 seconds) or does not start, the hook denies an edit of a harness path and says so ([CHB-152](https://islomar.atlassian.net/browse/CHB-152)). Other paths never call `git`.
+A Bash command is parsed by [`factory/hooks/harness_bash_writes.py`](hooks/harness_bash_writes.py) for the paths it may write, and each path gets the verdict of an Edit of that path (same reason text).
 Read:
 
 - output redirections (`>`, `>>`, `>|`, `&>`, `2>`), `tee`, `sed -i` and `perl -i`;
@@ -666,14 +668,14 @@ The hook cannot catch:
 - `eval`, `xargs` and `find -exec`;
 - interpreter code that builds a path from pieces.
 
-`docs/knowledge/harness-guard-bash-limits.md` lists them. Code-owner review of the harness folders is the backstop.
+[`docs/knowledge/harness-guard-bash-limits.md`](../docs/knowledge/harness-guard-bash-limits.md) lists them. Code-owner review of the harness folders is the backstop.
 The agent's user can write the cache folder, so a planted cache file also gets past the hook.
 The hook stops accidents, not a deliberate bypass.
 
 ## Hook: no secrets in the agent's context
 
-`.claude/settings.json` runs `factory/hooks/deny_secret_reads.py` before every Read and Bash call (CHB-30).
-`factory/bin/as-agent` and `factory/bin/jira` read their token inside their own process, so the agent never needs a secret. `.env.example` lists the variable names.
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/deny_secret_reads.py`](hooks/deny_secret_reads.py) before every Read and Bash call ([CHB-30](https://islomar.atlassian.net/browse/CHB-30)).
+[`factory/bin/as-agent`](bin/as-agent) and [`factory/bin/jira`](bin/jira) read their token inside their own process, so the agent never needs a secret. `.env.example` lists the variable names.
 
 Secret paths: a path with a `.ssh` folder (`~/.ssh/**`), `*.pem`, `*.key`, `.env` and `.env.*` except `.env.example`, and a path with `.config/op` (`~/.config/op/**`).
 `~`, `$HOME` and `${HOME}` expand. A glob that can match one counts: `*.pem`, `x.k*`, `.env*`, `.e*`, `~/.ss*/id_rsa`.
@@ -692,7 +694,7 @@ It checks the arguments of `bash -c`, `sh -c` and `eval`, and the remote command
 
 These pass even with a secret path: `ls`, `stat`, `test`, `[`, `chmod`, `chown`, `mkdir`, `touch`, `rm`, `echo`, `printf` and `ssh-add`. They do not print the file.
 `ssh` and `scp` may name a key or config file with `-i`, `-F` or `-o IdentityFile=`.
-`factory/bin/as-agent`, `factory/bin/jira` and `make` are not blocked.
+[`factory/bin/as-agent`](bin/as-agent), [`factory/bin/jira`](bin/jira) and `make` are not blocked.
 
 Known false denials: `grep .env docs/` (the pattern reads as a path) and a single-quoted `'$(cat .env)'`.
 A heredoc line that names a secret path, such as a line of a commit message, is denied too. Write such a message to a file with the Write tool.
@@ -703,7 +705,7 @@ Like the other Bash hooks, it reads the command text only, denies on unreadable 
 
 ## Hook: what to finish first, at session start
 
-`.claude/settings.json` runs `factory/hooks/validating_sweep.py` on every SessionStart event: start, resume, `/clear`, compaction and fork (CHB-140).
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/validating_sweep.py`](hooks/validating_sweep.py) on every SessionStart event: start, resume, `/clear`, compaction and fork ([CHB-140](https://islomar.atlassian.net/browse/CHB-140)).
 On 2026-11-10 a 05:15 UTC Dependabot run unblocked two Validating tickets. The next session did not look at them until the human asked.
 
 The hook adds this to the agent's context before the first prompt:
@@ -713,12 +715,12 @@ The hook adds this to the agent's context before the first prompt:
   No mark: the date is still ahead. The date wins over an event named on the same line.
   `check`: the line has no absolute date, so it names an event.
   `no section`: the ticket has no such section.
-- Open agent PRs labelled `needs-rebase`, as "resolve first" (CHB-172).
-- Auto-merge PRs still open after 24 hours, with the reason, as "resolve first" (CHB-205). A failed read prints `Stuck PR list failed: <reason>`.
+- Open agent PRs labelled `needs-rebase`, as "resolve first" ([CHB-172](https://islomar.atlassian.net/browse/CHB-172)).
+- Auto-merge PRs still open after 24 hours, with the reason, as "resolve first" ([CHB-205](https://islomar.atlassian.net/browse/CHB-205)). A failed read prints `Stuck PR list failed: <reason>`.
 - The line of `make review-agreement`, and up to 5 merged PRs whose last review comment has no human reaction, newest first, with links.
-- One line naming `make clean-worktrees` when a finished PR left a worktree or a sandbox volume behind (CHB-215). A failed read prints `Cleanup check failed: <reason>`.
+- One line naming `make clean-worktrees` when a finished PR left a worktree or a sandbox volume behind ([CHB-215](https://islomar.atlassian.net/browse/CHB-215)). A failed read prints `Cleanup check failed: <reason>`.
 
-It reads only: four Jira searches as the agent account (credentials from 1Password, as `factory/bin/jira`) and four GitHub GraphQL queries with the human's `gh` login.
+It reads only: four Jira searches as the agent account (credentials from 1Password, as [`factory/bin/jira`](bin/jira)) and four GitHub GraphQL queries with the human's `gh` login.
 The cleanup check adds reads only: `git worktree list`, `git status --short`, one `gh pr list` per worktree, `docker volume ls` and `docker ps`.
 The review agreement query reads up to 3 pages of 100 PRs. The `needs-rebase` and stuck PR queries read one page each.
 Each call has a 6 s timeout, the parts run in parallel, and the hook stops waiting after 9 s. Claude Code kills it at 15 s.
@@ -729,20 +731,20 @@ Ticket summaries, "When:" lines and PR titles are quoted on one line of at most 
 
 ## Hook: rules health check is due
 
-`.claude/settings.json` runs `factory/hooks/rules_health_due.py` on SessionStart events with source `startup` (CHB-167).
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/rules_health_due.py`](hooks/rules_health_due.py) on SessionStart events with source `startup` ([CHB-167](https://islomar.atlassian.net/browse/CHB-167)).
 Resume, `/clear` and compaction do not run it.
 It reads one Jira search as the agent account: the newest ticket whose summary starts with `Rules health check`.
-When none exists or the newest is 7 or more days old, it adds one line to the context: follow `docs/process/rules-health.md` after the human's request.
+When none exists or the newest is 7 or more days old, it adds one line to the context: follow [`docs/process/rules-health.md`](../docs/process/rules-health.md) after the human's request.
 It writes nothing and runs no check itself. Cost: one 1Password read and one Jira search, under 15 s (Claude Code's limit), no tokens beyond the one line.
 It fails open: when Jira or 1Password is unreachable it prints `Rules health check skipped: <reason>` on stderr and adds nothing.
 
-`factory/rules_health.py` holds the deterministic checks (dead paths, dead `factory/bin/jira` and `make` commands, unknown exit codes, unregistered hooks).
-`make check` runs it on this repository through `factory/tests/test_rules_health.py`.
+[`factory/rules_health.py`](rules_health.py) holds the deterministic checks (dead paths, dead [`factory/bin/jira`](bin/jira) and `make` commands, unknown exit codes, unregistered hooks).
+`make check` runs it on this repository through [`factory/tests/test_rules_health.py`](tests/test_rules_health.py).
 Duplicates and contradictions are judged by the agent in the procedure.
 
 ## Hook: agent labels start with the Jira key
 
-`.claude/settings.json` runs `factory/hooks/deny_unlabeled_agents.py` before every Agent tool call (CHB-190).
+[`.claude/settings.json`](../.claude/settings.json) runs [`factory/hooks/deny_unlabeled_agents.py`](hooks/deny_unlabeled_agents.py) before every Agent tool call ([CHB-190](https://islomar.atlassian.net/browse/CHB-190)).
 The human watches several agents at once and sees only each one's short label, the `description` of the launch.
 A label that does not start with the ticket key forces a question.
 
@@ -755,31 +757,31 @@ A broken label check must not block every agent launch. A wrong label costs a qu
 
 ## Automated PR review (shadow mode)
 
-`.github/workflows/review.yml` scores every same-repository PR into `main` with Claude Code and posts a check run named `review` as the App `chb-factory-reviewer` on the PR head commit.
-The `main` ruleset does not require the check yet. Design: ADR-ea8c (PR #16). Tickets: CHB-87, CHB-93, CHB-105.
+[`.github/workflows/review.yml`](../.github/workflows/review.yml) scores every same-repository PR into `main` with Claude Code and posts a check run named `review` as the App `chb-factory-reviewer` on the PR head commit.
+The `main` ruleset does not require the check yet. Design: [ADR-ea8c](../docs/decisions/ADR-ea8c-automated-pr-review.md) (PR [#16](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/16)). Tickets: [CHB-87](https://islomar.atlassian.net/browse/CHB-87), [CHB-93](https://islomar.atlassian.net/browse/CHB-93), [CHB-105](https://islomar.atlassian.net/browse/CHB-105).
 
 How it starts:
 
-1. `.github/workflows/review-trigger.yml` runs on `pull_request`. It has no permissions and no secrets, and only echoes a line.
+1. [`.github/workflows/review-trigger.yml`](../.github/workflows/review-trigger.yml) runs on `pull_request`. It has no permissions and no secrets, and only echoes a line.
 2. When it completes, `review.yml` runs on `workflow_run`. GitHub takes it from `main`, so the workflow, gate, schema and prompt always come from `main`.
 3. Its `resolve` job takes the head SHA from the event and finds the PR through the API.
-   `review/resolve_pr.py` checks it: open, not draft, into `main`, from this repository, not Dependabot, head equal to that SHA.
+   [`review/resolve_pr.py`](review/resolve_pr.py) checks it: open, not draft, into `main`, from this repository, not Dependabot, head equal to that SHA.
 4. Its `score-pr` job runs in the `reviewer` environment, reads the PR head as data and never runs it.
-5. `review/plan.py` decides from paths and diff size, never from PR text:
+5. [`review/plan.py`](review/plan.py) decides from paths and diff size, never from PR text:
    - every changed file is docs: a `neutral` check, no Claude call;
    - only docs changed since the last commit the App reviewed: that verdict is posted again on the new head, no Claude call;
-   - otherwise Claude reviews: Opus for harness, supply-chain or governance paths, more than 400 changed lines or a binary file outside `docs/`; Sonnet for the rest.
+   - otherwise Claude reviews: Opus for harness, supply-chain or governance paths, more than 400 changed lines or a binary file outside [`docs/`](../docs/); Sonnet for the rest.
 
 Claude authenticates with the human's subscription token (`claude setup-token`), not an API key.
 `--bare` cannot read that token, so the job isolates Claude with `--safe-mode`, `--restricted`, an empty `HOME` and environment switches instead.
-A `CLAUDE.md`, `AGENTS.md`, rule, skill, hook or `.mcp.json` in the PR head never loads. ADR-ea8c decision 2 lists each switch and the canary test behind it.
+A [`CLAUDE.md`](../CLAUDE.md), `AGENTS.md`, rule, skill, hook or `.mcp.json` in the PR head never loads. [ADR-ea8c](../docs/decisions/ADR-ea8c-automated-pr-review.md) decision 2 lists each switch and the canary test behind it.
 `--max-budget-usd 1` stops a runaway run.
 
 A change to `review.yml` takes effect only after merge: the PR that changes it is reviewed by the copy on `main`.
 
-After a valid model review, the App also posts the summary as a PR comment (CHB-141).
+After a valid model review, the App also posts the summary as a PR comment ([CHB-141](https://islomar.atlassian.net/browse/CHB-141)).
 The comment asks the human to react 👍 if the verdict is right and 👎 if not, and to reply with what it missed.
-`make review-agreement` counts those reactions on merged PRs and prints the stage 1 exit of ADR-ea8c:
+`make review-agreement` counts those reactions on merged PRs and prints the stage 1 exit of [ADR-ea8c](../docs/decisions/ADR-ea8c-automated-pr-review.md):
 
 ```sh
 make -C ~/workspace/corporate-hotel-booking review-agreement
@@ -787,13 +789,13 @@ make -C ~/workspace/corporate-hotel-booking review-agreement
 
 | File | Role |
 |---|---|
-| `review/prompt.md` | Review instructions. PR text and code are untrusted data. |
-| `review/schema.json` | Output shape: five dimensions, each with a score and findings, plus a summary. |
-| `review/gate.py` | Validates the output, recomputes the scores, decides, and builds the check run. |
-| `review/resolve_pr.py` | Picks the PR to review from API data: open, not draft, into `main`, same repository, not Dependabot, head equal to the run's SHA. |
-| `review/plan.py` | Skip, carry forward or review, and which model. |
-| `review/docs_list.py` | The docs allowlist, shared by `plan.py` and `ci.yml` (CHB-117). |
-| `review/agreement.py` | Counts the human's 👍 and 👎 on review comments of merged PRs. Prints the stage 1 exit. |
+| [`review/prompt.md`](review/prompt.md) | Review instructions. PR text and code are untrusted data. |
+| [`review/schema.json`](review/schema.json) | Output shape: five dimensions, each with a score and findings, plus a summary. |
+| [`review/gate.py`](review/gate.py) | Validates the output, recomputes the scores, decides, and builds the check run. |
+| [`review/resolve_pr.py`](review/resolve_pr.py) | Picks the PR to review from API data: open, not draft, into `main`, same repository, not Dependabot, head equal to the run's SHA. |
+| [`review/plan.py`](review/plan.py) | Skip, carry forward or review, and which model. |
+| [`review/docs_list.py`](review/docs_list.py) | The docs allowlist, shared by `plan.py` and `ci.yml` ([CHB-117](https://islomar.atlassian.net/browse/CHB-117)). |
+| [`review/agreement.py`](review/agreement.py) | Counts the human's 👍 and 👎 on review comments of merged PRs. Prints the stage 1 exit. |
 
 The gate ignores every score the model claims. Each dimension starts at 10 and loses 3 per critical finding, 2 per improvement and 0.5 per cleanup.
 A critical finding caps its dimension at 7. Merge Safety is the weighted mean: code quality 30, security 25, business alignment 15, tests 15, architecture 15.
@@ -803,7 +805,7 @@ Malformed JSON, a schema violation, an extra field, an error result or a non-zer
 The summary also shows the risk class from `git diff --no-renames --name-only base...head` and the round number from earlier `review` runs of the App.
 Skipped and carried checks do not count as rounds. A failed run without a valid review (Claude error, usage limit) is never carried forward.
 
-The workflow needs three secrets in the `reviewer` environment, which admits `main` only: `CLAUDE_CODE_OAUTH_TOKEN` (CHB-105), `REVIEWER_APP_CLIENT_ID` and `REVIEWER_APP_PRIVATE_KEY` (CHB-85).
+The workflow needs three secrets in the `reviewer` environment, which admits `main` only: `CLAUDE_CODE_OAUTH_TOKEN` ([CHB-105](https://islomar.atlassian.net/browse/CHB-105)), `REVIEWER_APP_CLIENT_ID` and `REVIEWER_APP_PRIVATE_KEY` ([CHB-85](https://islomar.atlassian.net/browse/CHB-85)).
 Do not store them as repository secrets: a branch can add a `pull_request` workflow that reads repository secrets.
 Without them the job prints a notice and posts nothing.
 
@@ -816,8 +818,8 @@ python3 -I factory/review/gate.py --result result.json --claude-exit-code 0 --sc
 
 ## Triage of review findings
 
-A review lists findings. Without a step in between, the agent applies all of them or drops some alone, and the human cannot see which (CHB-60, ADR-ea8c decision 5).
-`factory/bin/triage-review` sorts each finding into `apply`, `discard` or `doubt`, with a one-line reason, and posts the result.
+A review lists findings. Without a step in between, the agent applies all of them or drops some alone, and the human cannot see which ([CHB-60](https://islomar.atlassian.net/browse/CHB-60), [ADR-ea8c](../docs/decisions/ADR-ea8c-automated-pr-review.md) decision 5).
+[`factory/bin/triage-review`](bin/triage-review) sorts each finding into `apply`, `discard` or `doubt`, with a one-line reason, and posts the result.
 
 ```sh
 factory/bin/triage-review 123                  # the findings of the latest review, numbered
@@ -828,28 +830,28 @@ The review is the last comment of `chb-factory-reviewer[bot]` with the marker `c
 The file starts with the line `review <sha>`, the full SHA of the review it triages. The listing prints that line to copy.
 Then it has one line per finding, for example `2 doubt the test client may rewrite the header`.
 The script refuses a file that names another review, misses a finding or a reason, names what is wrong and posts nothing.
-On 2026-11-13 a triage written for review `ef6e2e3` was posted against review `17a310a` of PR #126, with wrong decisions (CHB-195).
+On 2026-11-13 a triage written for review `ef6e2e3` was posted against review `17a310a` of PR [#126](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/126), with wrong decisions ([CHB-195](https://islomar.atlassian.net/browse/CHB-195)).
 It also refuses a truncated review: `gate.py` cut its summary at the length limit (the line `(truncated)`), so its last findings are missing.
 Otherwise it replaces the "Caveats" section of the PR body with the doubts, then posts the comment "Triage of review `<sha>`" through `as-agent`: a table of finding, decision and reason.
 The order matters: push the commits that fix the `apply` findings first, then post the triage.
-A triage comment can turn the required `triage` check green, so an approved PR with auto-merge merges at once, and a fix pushed later misses the merge (CHB-212).
+A triage comment can turn the required `triage` check green, so an approved PR with auto-merge merges at once, and a fix pushed later misses the merge ([CHB-212](https://islomar.atlassian.net/browse/CHB-212)).
 The script enforces this: while a finding is `apply` and the PR head is still the reviewed commit, it names those findings, posts nothing and exits 1.
 When the head differs from the reviewed commit, it posts. It checks only that the SHAs differ, so a push without a fix also passes.
 The check stays red after that triage: the fixes are code the review did not see. It turns green when the review of the new head arrives and has no findings, or is triaged the same way.
 A triage with no `apply` finding posts on the reviewed head. The agent lists the doubts to the human in the chat.
 
-The required check `triage` (`.github/workflows/triage.yml`) fails when one of these holds:
+The required check `triage` ([`.github/workflows/triage.yml`](../.github/workflows/triage.yml)) fails when one of these holds:
 
 - The latest review comment is truncated.
-- The PR head is not the reviewed commit, and the files changed since that commit are not all docs (CHB-195).
-  Docs means what the reviewer carries a verdict forward for: the reviewed commit is an ancestor of the head, and every changed path passes `docs_only` of `factory/review/docs_list.py`.
+- The PR head is not the reviewed commit, and the files changed since that commit are not all docs ([CHB-195](https://islomar.atlassian.net/browse/CHB-195)).
+  Docs means what the reviewer carries a verdict forward for: the reviewed commit is an ancestor of the head, and every changed path passes `docs_only` of [`factory/review/docs_list.py`](review/docs_list.py).
   The check reads the changed paths from the GitHub compare API. A rebase (no ancestor), an empty diff, a list of 300 or more files or an unreadable answer fail.
   The reviewer reviews such a head again, and the check waits for that review.
 - The latest review comment has findings and the PR has no triage comment for the same SHA from `chb-factory-agent[bot]`.
 
 It passes when the review covers the head (same SHA or docs-only changes since) and has no findings or a triage, or there is no review comment.
-A comment from any other account does not count. Tests: `factory/tests/test_triage_review.py`.
-The Stop hook `factory/hooks/check_untriaged_reviews.py` (CHB-209) runs the same check on every open agent PR and refuses to end the turn while one fails.
+A comment from any other account does not count. Tests: [`factory/tests/test_triage_review.py`](tests/test_triage_review.py).
+The Stop hook [`factory/hooks/check_untriaged_reviews.py`](hooks/check_untriaged_reviews.py) ([CHB-209](https://islomar.atlassian.net/browse/CHB-209)) runs the same check on every open agent PR and refuses to end the turn while one fails.
 See [Hook: triage review findings of agent PRs](#hook-triage-review-findings-of-agent-prs).
 
 How the check stays current:
@@ -857,7 +859,7 @@ How the check stays current:
 - `triage.yml` runs on `pull_request` (each push). It reads the comments through the API, with a read-only token and no secret.
 - A review or triage comment arrives after that run. `triage-rerun.yml` runs on `issue_comment`, from `main`, for comments of the reviewer App and the agent.
   It re-runs the completed `Triage` runs of the PR head.
-  A re-run reads the live comments and replaces the result in place. Same pattern as `supply-chain` (CHB-184).
+  A re-run reads the live comments and replaces the result in place. Same pattern as `supply-chain` ([CHB-184](https://islomar.atlassian.net/browse/CHB-184)).
 - Both workflows read comments as data. They never run or expand comment text, and the re-run job checks out `main`, not the PR.
 
 Limits:
@@ -865,7 +867,7 @@ Limits:
 - Only the latest review comment counts. A docs-only push gets no review comment and keeps the earlier review's result.
 - A code push with no review comment after it (the reviewer failed, hit a usage limit or has no secrets) keeps `triage` red. Re-run the `Review trigger` run of the head commit, or the human decides.
 - A rebase changes the head without a content change. The reviewed commit is no longer an ancestor, so the reviewer reviews again and `triage` stays red until that review is triaged.
-- The re-run path rests on the workflow token being able to re-run `pull_request` runs, as `supply-chain` does (CHB-184). It is untested until a PR with findings gets its triage.
+- The re-run path rests on the workflow token being able to re-run `pull_request` runs, as `supply-chain` does ([CHB-184](https://islomar.atlassian.net/browse/CHB-184)). It is untested until a PR with findings gets its triage.
   If the check stays red after the triage comment, the human re-runs it: Actions, Triage, the run for the PR head, "Re-run jobs". The agent App cannot re-run workflows.
 - A PR with no review comment at all passes. The `review` check is not required yet (shadow mode), so a merge can land before the first review.
 - The check proves that a triage comment exists, not that the decisions are right. The human reads the doubts.
@@ -873,10 +875,10 @@ Limits:
 
 ## Workflow output schemas and routing
 
-No workflow runs on this code yet. CHB-44 (ticket-to-PR workflow) will call it. Ticket: CHB-62.
+No workflow runs on this code yet. [CHB-44](https://islomar.atlassian.net/browse/CHB-44) (ticket-to-PR workflow) will call it. Ticket: [CHB-62](https://islomar.atlassian.net/browse/CHB-62).
 
 Each stage of the workflow returns typed JSON. `workflow/schemas/<stage>.json` defines it: it lists every field as required and rejects any other field.
-`workflow/route.py` has one function, `next_step(stage, output)`. It validates the output with the validator of `review/gate.py` and returns a `Route` with a step and its reasons.
+[`workflow/route.py`](workflow/route.py) has one function, `next_step(stage, output)`. It validates the output with the validator of [`review/gate.py`](review/gate.py) and returns a `Route` with a step and its reasons.
 
 | Stage | Fields | Rule | Step |
 |---|---|---|---|
@@ -888,5 +890,5 @@ Each stage of the workflow returns typed JSON. `workflow/schemas/<stage>.json` d
 Otherwise the step is `next-stage`.
 An unknown stage, invalid output or an unreadable schema returns `stop`. `next_step` never raises.
 
-No rule reads `isVerifiable` or `fixableByAgent` yet. CHB-44 decides what they route to.
-`next_step` trusts the `mergeSafety` it receives. `review/gate.py` recomputes Merge Safety from the findings, so CHB-44 should pass the gate's value.
+No rule reads `isVerifiable` or `fixableByAgent` yet. [CHB-44](https://islomar.atlassian.net/browse/CHB-44) decides what they route to.
+`next_step` trusts the `mergeSafety` it receives. [`review/gate.py`](review/gate.py) recomputes Merge Safety from the findings, so [CHB-44](https://islomar.atlassian.net/browse/CHB-44) should pass the gate's value.

@@ -9,12 +9,12 @@
 
 # Backend
 
-FastAPI app in `src/chb`. Run the checks with `make check` from the repository root, and one test file with `make test-backend FILE=tests/test_health.py`.
+FastAPI app in [`src/chb`](src/chb/). Run the checks with `make check` from the repository root, and one test file with `make test-backend FILE=tests/test_health.py`.
 The root [README](../README.md) covers setup, observability and the sandbox container.
 
 ## Request limits
 
-`src/chb/request_limits.py` protects the in-memory repositories from one oversized request or a flood (CHB-23).
+[`src/chb/request_limits.py`](src/chb/request_limits.py) protects the in-memory repositories from one oversized request or a flood ([CHB-23](https://islomar.atlassian.net/browse/CHB-23)).
 Both limits are settings read from environment variables at start. An invalid value stops the start with an error that names the variable.
 
 | Variable | Default | Meaning |
@@ -31,7 +31,7 @@ How it works:
 - 429: a fixed window of 60 seconds per client IP, kept in this process.
   A client can send up to twice the limit across a window edge.
   The table holds at most 10,000 clients and drops the oldest when full.
-- Cloud Run runs one instance (ADR-d5e6), so the counts are exact. With more instances each one counts alone.
+- Cloud Run runs one instance ([ADR-d5e6](../docs/decisions/ADR-d5e6-deploy-on-cloud-run.md)), so the counts are exact. With more instances each one counts alone.
 - The client IP is the entry at position `TRUSTED_PROXY_HOPS` from the right of `X-Forwarded-For`, because Cloud Run appends the caller's address there.
   The client writes the entries to the left, so the app ignores them.
   If the app runs without a proxy that appends the header, set `TRUSTED_PROXY_HOPS=0`.
@@ -42,7 +42,7 @@ Why the limits live in the app (owner decision, 2026-11-13):
 
 - Cloud Run already refuses HTTP/1 bodies over 32 MiB, and `max-instances=1` caps the cost of a flood. It has no per-IP rate limit.
 - Per-IP rate limiting on GCP is Cloud Armor, which needs an external load balancer: about US$25 a month (forwarding rule about $18, policy $5, rules $1 each, prices of 2026-11-13).
-  That is the project's first fixed cost and goes against ADR-d5e6.
+  That is the project's first fixed cost and goes against [ADR-d5e6](../docs/decisions/ADR-d5e6-deploy-on-cloud-run.md).
 - Cloudflare's free plan has one rate-limiting rule per client IP, but needs a domain on Cloudflare, and the `run.app` address would stay open as a way around it.
 
 Next step, when the app gets real users or a custom domain: put Cloudflare's free plan in front.

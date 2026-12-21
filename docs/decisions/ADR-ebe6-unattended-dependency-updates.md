@@ -20,33 +20,35 @@
 
 - Status: accepted
 - Date: 2026-11-06
-- Amended 2026-11-13 (CHB-181): the author App keeps `workflows: write` (CHB-86, amendment in ADR-d7b7). The next step under GitHub Actions bumps, "after CHB-86 removes `workflows: write`", does not apply.
-- Amended 2026-11-13 (CHB-181): Dependabot runs daily since CHB-135 (2026-11-08), so "one per group and week" under Consequences is out of date.
-- Amended 2026-11-19 (CHB-206): a minor update of a 0.x dependency is safe, like any other minor or patch update. The human decided it on 2026-11-19.
+- Amended 2026-11-13 ([CHB-181](https://islomar.atlassian.net/browse/CHB-181)): the author App keeps `workflows: write`
+  ([CHB-86](https://islomar.atlassian.net/browse/CHB-86), amendment in [ADR-d7b7](ADR-d7b7-agent-github-identity.md)).
+  The next step under GitHub Actions bumps, "after [CHB-86](https://islomar.atlassian.net/browse/CHB-86) removes `workflows: write`", does not apply.
+- Amended 2026-11-13 ([CHB-181](https://islomar.atlassian.net/browse/CHB-181)): Dependabot runs daily since [CHB-135](https://islomar.atlassian.net/browse/CHB-135) (2026-11-08), so "one per group and week" under Consequences is out of date.
+- Amended 2026-11-19 ([CHB-206](https://islomar.atlassian.net/browse/CHB-206)): a minor update of a 0.x dependency is safe, like any other minor or patch update. The human decided it on 2026-11-19.
   The human does not test these updates by hand, so the wait for a human added delay and no check.
   Accepted risk: a 0.x minor can break the contract (semver allows breaking changes below 1.0). CI is the only gate until monitoring and smoke tests exist.
   Majors, Playwright updates and updates without a known type still need a human.
   `update_risks` and the "Classify the update" step changed together.
-- Amended 2026-11-19 (CHB-207): Terraform provider pins join the supply-chain set. `.terraform.lock.hcl` and `versions.tf` match in any folder.
-  The CHB-90 change left them out, and `/infra/` in CODEOWNERS owns them.
-  Every Terraform provider PR from Dependabot waited for the human, auto-merge or not (PR #134).
-  CODEOWNERS now has lines with no human for `/infra/**/.terraform.lock.hcl` and `/infra/**/versions.tf`, below `/infra/`. The last matching pattern wins.
-  `scripts/tests/test_codeowners.py` fails if either file gets a code owner again.
+- Amended 2026-11-19 ([CHB-207](https://islomar.atlassian.net/browse/CHB-207)): Terraform provider pins join the supply-chain set. `.terraform.lock.hcl` and `versions.tf` match in any folder.
+  The [CHB-90](https://islomar.atlassian.net/browse/CHB-90) change left them out, and [`/infra/`](../../infra/) in CODEOWNERS owns them.
+  Every Terraform provider PR from Dependabot waited for the human, auto-merge or not (PR [#134](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/134)).
+  CODEOWNERS now has lines with no human for `/infra/**/.terraform.lock.hcl` and `/infra/**/versions.tf`, below [`/infra/`](../../infra/). The last matching pattern wins.
+  [`scripts/tests/test_codeowners.py`](../../scripts/tests/test_codeowners.py) fails if either file gets a code owner again.
   `versions.tf` holds only version pins: `required_version` and `required_providers`. A change to it outside Dependabot still needs the human's approval on the head commit, through `supply-chain`.
-  The state backend moved to `infra/gcp/backend.tf` and the `google` provider block to `infra/gcp/providers.tf`. Both stay code-owned under `/infra/`.
-  The same test fails if a `versions.tf` under `infra/` holds anything but one `terraform` block with `required_version` and `required_providers`.
-  `.terraform-version` (the Terraform binary pin) stays owned under `/infra/` on purpose: Dependabot does not update it, so a change to it is always a person's or the agent's.
-- Amended 2026-11-20 (CHB-213): "needs a human" means the human's approval of the head commit, not a manual merge.
-  PR #148 (jsdom 30 to 31) waited approved and green until the human asked why it had not merged. The merge click added no check.
-  After that approval, `.github/workflows/dependabot-approved-merge.yml` turns auto-merge (squash) on. See "Auto-merge" below.
-- Amended 2026-12-03 (CHB-238): a minor or patch update of a version range in `pyproject.toml` is safe.
-  Dependabot writes no update type for a range such as `uv_build>=0.13.9,<0.14.0`, so `supply-chain` asked for the human on #149, #176 and #195.
-  `range_update_type` in `scripts/check_supply_chain.py` compares the range before and after. It reads only `>=X` and `>=X,<Y`.
-  A ceiling may move up within the same major, 0.x included (for example `<0.14.0` to `<0.15.0`), by any number of minors: CHB-206 treats those minors as safe.
-  A floor or a ceiling that moves to a new major needs a human. So does a range it cannot read, or a floor that differs from the version Dependabot names.
-- Amended 2026-12-08 (CHB-245): a minor or patch update of a transitive (`indirect`) dependency is safe.
-  Dependabot writes no update type for it, and only the lockfile changes, so `supply-chain` asked for the human on #222 while auto-merge was already on.
-  `lockfile_update_type` in `scripts/check_supply_chain.py` compares the dependency's versions in `package-lock.json` (npm) or `uv.lock` (uv) before and after.
+  The state backend moved to [`infra/gcp/backend.tf`](../../infra/gcp/backend.tf) and the `google` provider block to [`infra/gcp/providers.tf`](../../infra/gcp/providers.tf). Both stay code-owned under [`/infra/`](../../infra/).
+  The same test fails if a `versions.tf` under [`infra/`](../../infra/) holds anything but one `terraform` block with `required_version` and `required_providers`.
+  `.terraform-version` (the Terraform binary pin) stays owned under [`/infra/`](../../infra/) on purpose: Dependabot does not update it, so a change to it is always a person's or the agent's.
+- Amended 2026-11-20 ([CHB-213](https://islomar.atlassian.net/browse/CHB-213)): "needs a human" means the human's approval of the head commit, not a manual merge.
+  PR [#148](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/148) (jsdom 30 to 31) waited approved and green until the human asked why it had not merged. The merge click added no check.
+  After that approval, [`.github/workflows/dependabot-approved-merge.yml`](../../.github/workflows/dependabot-approved-merge.yml) turns auto-merge (squash) on. See "Auto-merge" below.
+- Amended 2026-12-03 ([CHB-238](https://islomar.atlassian.net/browse/CHB-238)): a minor or patch update of a version range in `pyproject.toml` is safe.
+  Dependabot writes no update type for a range such as `uv_build>=0.13.9,<0.14.0`, so `supply-chain` asked for the human on [#149](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/149), [#176](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/176) and [#195](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/195).
+  `range_update_type` in [`scripts/check_supply_chain.py`](../../scripts/check_supply_chain.py) compares the range before and after. It reads only `>=X` and `>=X,<Y`.
+  A ceiling may move up within the same major, 0.x included (for example `<0.14.0` to `<0.15.0`), by any number of minors: [CHB-206](https://islomar.atlassian.net/browse/CHB-206) treats those minors as safe.
+  A floor or a ceiling that moves to a new major needs a human. The same holds for a range it cannot read, or a floor that differs from the version Dependabot names.
+- Amended 2026-12-08 ([CHB-245](https://islomar.atlassian.net/browse/CHB-245)): a minor or patch update of a transitive (`indirect`) dependency is safe.
+  Dependabot writes no update type for it, and only the lockfile changes, so `supply-chain` asked for the human on [#222](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/222) while auto-merge was already on.
+  `lockfile_update_type` in [`scripts/check_supply_chain.py`](../../scripts/check_supply_chain.py) compares the dependency's versions in `package-lock.json` (npm) or `uv.lock` (uv) before and after.
   The PR must change exactly one lockfile, of its ecosystem, and in it only the copies of that dependency: any other package that moves, enters or leaves needs a human.
   The version Dependabot names must be the only one that enters, and every version that leaves must be older.
   Every copy of the dependency must come from the public registry, before and after.
@@ -55,28 +57,28 @@
   The copy's other metadata (`dependencies`, `bin`) may change: its code comes from that registry file, and a package it adds fails the comparison of the rest.
   The check does not compare `integrity` (npm) or `hash` (uv): npm and uv check the downloaded registry file against them at install, so a wrong value fails CI.
   A human also decides on a version that leaves with another first number, a lockfile it cannot read (npm reads only lockfile v3), an npm alias, a pre-release, or a copy added with none removed.
-- Amended 2026-12-08 (CHB-247): the Consequences line "To refresh a Dependabot PR, comment `@dependabot rebase`" holds for the human only.
-  Dependabot refuses that comment from the agent App (CHB-237, #170). Since the merge queue (CHB-222), a Dependabot PR behind `main` needs no refresh:
+- Amended 2026-12-08 ([CHB-247](https://islomar.atlassian.net/browse/CHB-247)): the Consequences line "To refresh a Dependabot PR, comment `@dependabot rebase`" holds for the human only.
+  Dependabot refuses that comment from the agent App ([CHB-237](https://islomar.atlassian.net/browse/CHB-237), [#170](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/170)). Since the merge queue ([CHB-222](https://islomar.atlassian.net/browse/CHB-222)), a Dependabot PR behind `main` needs no refresh:
   the queue tests it on the latest `main`. A conflicting Dependabot PR rebases on its own.
-- Amended 2026-12-08 (CHB-262): major and Playwright updates merge without the human when every required check passes. The human decided it on 2026-12-08.
-  A break after such a merge means a test was missing: the fix adds it at once (`docs/knowledge/dependency-update-breaks-get-a-test.md`).
-  A Playwright update without its image cannot merge: `scripts/check_playwright_image.py` fails the required `e2e` check.
-  A Terraform provider major changes only the pins; Google Cloud changes after the human approves the "Infra apply" run (ADR-48ca).
+- Amended 2026-12-08 ([CHB-262](https://islomar.atlassian.net/browse/CHB-262)): major and Playwright updates merge without the human when every required check passes. The human decided it on 2026-12-08.
+  A break after such a merge means a test was missing: the fix adds it at once ([`docs/knowledge/dependency-update-breaks-get-a-test.md`](../knowledge/dependency-update-breaks-get-a-test.md)).
+  A Playwright update without its image cannot merge: [`scripts/check_playwright_image.py`](../../scripts/check_playwright_image.py) fails the required `e2e` check.
+  A Terraform provider major changes only the pins; Google Cloud changes after the human approves the "Infra apply" run ([ADR-48ca](ADR-48ca-ci-applies-infra-gcp-behind-approval.md)).
   An unknown or missing update type still needs the human. `range_update_type` and `lockfile_update_type` also answer "unknown"
   for another package that moves, an install script, or a file from outside the registry: those are supply-chain guards, not update types.
   The 14-day cooldown for majors stays. `update_risks` and the "Classify the update" step changed together;
-  `scripts/tests/test_dependabot_auto_merge_classify.py` runs that step's jq program so the two cannot drift apart.
-- Amended 2026-12-16 (CHB-270): the backend's OpenTelemetry packages form one group, `opentelemetry` for minor and patch
+  [`scripts/tests/test_dependabot_auto_merge_classify.py`](../../scripts/tests/test_dependabot_auto_merge_classify.py) runs that step's jq program so the two cannot drift apart.
+- Amended 2026-12-16 ([CHB-270](https://islomar.atlassian.net/browse/CHB-270)): the backend's OpenTelemetry packages form one group, `opentelemetry` for minor and patch
   updates and `opentelemetry-major` for majors, ahead of the other groups. The 0.x instrumentation packages release in lockstep
-  with the 1.x SDK, and the 1.46 release broke the code across all of them: #272, #273 and #279 could not pass alone (fixed in #284).
+  with the 1.x SDK, and the 1.46 release broke the code across all of them: [#272](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/272), [#273](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/273) and [#279](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/279) could not pass alone (fixed in [#284](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/284)).
   Accepted risk: a 0.x minor of one of these packages now waits until the whole group passes.
-  `scripts/tests/test_dependabot_groups.py` checks that every `opentelemetry-*` dependency joins that group first.
+  [`scripts/tests/test_dependabot_groups.py`](../../scripts/tests/test_dependabot_groups.py) checks that every `opentelemetry-*` dependency joins that group first.
 
 ## Context
 
 Dependabot opened one PR per ecosystem and directory, at random times, with no release-age delay beyond its 3-day default.
 Every PR waited for a human.
-ADR-0faf defers auto-merge to low-risk tickets that pass every check.
+[ADR-0faf](ADR-0faf-short-lived-branches.md) defers auto-merge to low-risk tickets that pass every check.
 Dependency updates are a separate category: a bot writes them, their risk depends on the version jump, and CI measures it.
 
 Supply chain attacks often publish a malicious version and get caught within days.
@@ -86,9 +88,9 @@ A release-age delay keeps those versions out.
 
 ### Dependabot (`.github/dependabot.yml`)
 
-- Ecosystems: `github-actions`, `uv` (`backend/`), `npm` (`backend-typescript/`, `frontend/`, `e2e/`), `docker` (`Dockerfile`), `docker-compose` (`compose.yaml`).
+- Ecosystems: `github-actions`, `uv` ([`backend/`](../../backend/)), `npm` ([`backend-typescript/`](../../backend-typescript/), [`frontend/`](../../frontend/), [`e2e/`](../../e2e/)), `docker` (`Dockerfile`), `docker-compose` ([`compose.yaml`](../../compose.yaml)).
 - Schedule: daily (Dependabot runs `daily` Monday to Friday), 06:00 Europe/Madrid. At most 5 open PRs per block.
-  The cooldown keeps fresh releases out; the schedule adds no protection, only delay. Weekly until CHB-135 (2026-11-08).
+  The cooldown keeps fresh releases out; the schedule adds no protection, only delay. Weekly until [CHB-135](https://islomar.atlassian.net/browse/CHB-135) (2026-11-08).
 - Versioning: `increase` for npm and uv. This is an app: the manifest floor follows the lockfile.
 - Cooldown: 7 days, 14 for majors. GitHub Actions, Docker and Docker Compose support only `default-days`.
 - Groups:
@@ -97,8 +99,8 @@ A release-age delay keeps those versions out.
   - A major gets its own PR, or a `-major` group for coupled packages.
   - uv does not support `groups.dependency-type`, so backend groups use name patterns.
   - ruff and uvicorn are 0.x and stay out of groups. A 0.x minor needed a human and must not block a group.
-    Since CHB-206 a 0.x minor is safe; the grouping did not change in that ticket.
-    Exception since CHB-270: the 0.x OpenTelemetry instrumentation packages are grouped with the 1.x SDK.
+    Since [CHB-206](https://islomar.atlassian.net/browse/CHB-206) a 0.x minor is safe; the grouping did not change in that ticket.
+    Exception since [CHB-270](https://islomar.atlassian.net/browse/CHB-270): the 0.x OpenTelemetry instrumentation packages are grouped with the 1.x SDK.
   - `@playwright/test` has its own group (see the Playwright image section below).
 - Ignore rules carry a comment with the reason and the revisit trigger.
 
@@ -106,9 +108,9 @@ A release-age delay keeps those versions out.
 
 | Tool | Setting | Where it applies |
 |---|---|---|
-| npm | `min-release-age=7` in `frontend/.npmrc` and `e2e/.npmrc` | `npm install` with npm 11.10 or later |
-| uv | `exclude-newer = "7 days"` in `backend/pyproject.toml` | `uv lock`; `uv.lock` records the span `P7D` |
-| CI | `scripts/check_release_age.py` | `backend` job: every `uv.lock` upload time. `frontend` and `e2e` jobs: new `package-lock.json` entries against the npm registry |
+| npm | `min-release-age=7` in [`frontend/.npmrc`](../../frontend/.npmrc) and [`e2e/.npmrc`](../../e2e/.npmrc) | `npm install` with npm 11.10 or later |
+| uv | `exclude-newer = "7 days"` in [`backend/pyproject.toml`](../../backend/pyproject.toml) | `uv lock`; `uv.lock` records the span `P7D` |
+| CI | [`scripts/check_release_age.py`](../../scripts/check_release_age.py) | `backend` job: every `uv.lock` upload time. `frontend` and `e2e` jobs: new `package-lock.json` entries against the npm registry |
 
 The settings apply at lock time, not at install time.
 `npm ci` installed a version published one day earlier with the window set.
@@ -124,9 +126,9 @@ The CI script reads the same exemptions.
 
 ### Security fixes skip the 7-day wait (CHB-95, CHB-145)
 
-Human decisions: npm on 2026-11-06 (CHB-95 slice 2), uv on 2026-11-10 (CHB-95 AC3, CHB-145).
+Human decisions: npm on 2026-11-06 ([CHB-95](https://islomar.atlassian.net/browse/CHB-95) slice 2), uv on 2026-11-10 ([CHB-95](https://islomar.atlassian.net/browse/CHB-95) AC3, [CHB-145](https://islomar.atlassian.net/browse/CHB-145)).
 
-- `scripts/check_release_age.py` lets a lockfile entry younger than the window pass when all of these hold:
+- [`scripts/check_release_age.py`](../../scripts/check_release_age.py) lets a lockfile entry younger than the window pass when all of these hold:
   - the PR author is `dependabot[bot]`;
   - the package has an open Dependabot alert on a manifest in the lockfile's folder: ecosystem `npm` for `package-lock.json`, `pip` for `uv.lock`;
   - the locked version is exactly the alert's first patched version.
@@ -148,28 +150,28 @@ Human decisions: npm on 2026-11-06 (CHB-95 slice 2), uv on 2026-11-10 (CHB-95 AC
 These run as steps of the `backend`, `frontend` and `e2e` jobs, so auto-merge waits for them.
 
 - `npm audit signatures` after each `npm ci`: registry signatures and attestations must verify.
-  `scripts/npm_audit_signatures.py` runs it and tries again, at most twice, only on a network or registry error (CHB-239).
+  [`scripts/npm_audit_signatures.py`](../../scripts/npm_audit_signatures.py) runs it and tries again, at most twice, only on a network or registry error ([CHB-239](https://islomar.atlassian.net/browse/CHB-239)).
   An invalid or missing signature or attestation fails on the first try. When every try fails, the job fails.
 - `danielroe/provenance-action` v0.2.0, pinned by commit: fails when a changed lockfile entry loses npm provenance, trusted publisher or staged publishing compared with the base branch.
   It has no runtime dependencies and calls only `registry.npmjs.org`.
-- `scripts/check_playwright_image.py`: the Playwright images of the `e2e` job in `ci.yml` and the smoke job in `deploy.yml` must match `@playwright/test` in `e2e/package-lock.json`.
+- [`scripts/check_playwright_image.py`](../../scripts/check_playwright_image.py): the Playwright images of the `e2e` job in `ci.yml` and the smoke job in `deploy.yml` must match `@playwright/test` in [`e2e/package-lock.json`](../../e2e/package-lock.json).
   Each image carries a digest pin.
   Dependabot does not update these images. A Playwright bump fails this check until a person moves both images in the same PR.
 
 ### Installs from the lockfile only
 
-- CI, `Dockerfile`, `compose.yaml` and `make setup` use `npm ci` and `uv sync --locked`.
+- CI, `Dockerfile`, [`compose.yaml`](../../compose.yaml) and `make setup` use `npm ci` and `uv sync --locked`.
 - `uv run` takes `--locked`, so it never rewrites `uv.lock`.
 
 ### Auto-merge (`.github/workflows/dependabot-auto-merge.yml`)
 
 - Trigger: `pull_request`, not `pull_request_target`. The job runs only when the PR author is `dependabot[bot]`.
 - `dependabot/fetch-metadata` classifies every dependency in the PR:
-  - Safe: patch and minor updates, 0.x included (CHB-206), and GitHub Actions commit bumps without a version.
-  - Since CHB-262, majors and Playwright are safe too.
+  - Safe: patch and minor updates, 0.x included ([CHB-206](https://islomar.atlassian.net/browse/CHB-206)), and GitHub Actions commit bumps without a version.
+  - Since [CHB-262](https://islomar.atlassian.net/browse/CHB-262), majors and Playwright are safe too.
   - Needs a human: updates without a known type.
 - Safe PRs get auto-merge (squash) and an approval from a GitHub App token.
-- The workflow enables auto-merge only when the `main` ruleset requires `backend`, `frontend`, `e2e`, `supply-chain` and `dependency-review` (CHB-214).
+- The workflow enables auto-merge only when the `main` ruleset requires `backend`, `frontend`, `e2e`, `supply-chain` and `dependency-review` ([CHB-214](https://islomar.atlassian.net/browse/CHB-214)).
   Without required checks, auto-merge would merge before CI.
 - Labels: `dependencies:auto-merge`, `dependencies:needs-human`, `dependencies:safe` (safe, but auto-merge is off: a person merges).
 
@@ -180,7 +182,7 @@ GitHub App tokens do not have this limit.
 Runs triggered by Dependabot see only Dependabot secrets, so the App credentials go there.
 Until the App exists, safe PRs get `dependencies:safe` and a person merges them.
 
-Needs-human PRs (CHB-213): the human's approval of the head commit turns auto-merge (squash) on.
+Needs-human PRs ([CHB-213](https://islomar.atlassian.net/browse/CHB-213)): the human's approval of the head commit turns auto-merge (squash) on.
 
 - `dependabot-approval-trigger.yml` runs on `pull_request_review` (`submitted`) and does nothing.
   `dependabot-approved-merge.yml` runs on its completion through `workflow_run`, from main.
@@ -189,7 +191,7 @@ Needs-human PRs (CHB-213): the human's approval of the head commit turns auto-me
   and "If another actor triggers the workflow, the actions secrets with those names are used."
   The repository has no Actions secret for the agent App. The key lives in the `agent-pr-updates` environment, which admits main only,
   and a `pull_request_review` job runs on `refs/pull/N/merge`. A `workflow_run` job runs on main.
-- `scripts/dependabot_approved_merge.py` decides from the API only: an open Dependabot PR into main from this repository,
+- [`scripts/dependabot_approved_merge.py`](../../scripts/dependabot_approved_merge.py) decides from the API only: an open Dependabot PR into main from this repository,
   every commit Dependabot's, label `dependencies:needs-human`, head equal to the reviewed SHA,
   the human's latest deciding review an approval of that head (the rule of `supply-chain`), and a `main` ruleset that requires CI.
   Any other review, a dismissal, a comment, an approval of an older commit or a non-Dependabot PR leaves auto-merge off.
@@ -205,28 +207,28 @@ CODEOWNERS made the human the code owner of every manifest and lockfile.
 The `main` ruleset requires code-owner review, and a GitHub App cannot be a code owner.
 Every Dependabot PR therefore waited for the human, auto-merge or not.
 
-- Manifests, lockfiles, `Dockerfile`, `compose.yaml`, `.nvmrc` and `.python-version` leave CODEOWNERS.
+- Manifests, lockfiles, `Dockerfile`, [`compose.yaml`](../../compose.yaml), `.nvmrc` and `.python-version` leave CODEOWNERS.
   `.npmrc` stays: it holds the release-age window and its exemptions.
-- A required check `supply-chain` (`.github/workflows/supply-chain.yml`, `scripts/check_supply_chain.py`) takes the code owner's place for these files.
+- A required check `supply-chain` ([`.github/workflows/supply-chain.yml`](../../.github/workflows/supply-chain.yml), [`scripts/check_supply_chain.py`](../../scripts/check_supply_chain.py)) takes the code owner's place for these files.
 - Changed files come from `git diff --no-renames --name-only -z base...head`.
   Without `-z`, git C-quotes paths with non-ASCII characters, and a quoted `"dép/package.json"` would not match `package.json`.
 - The file list in the script is wider than the old CODEOWNERS list.
   It adds resolver settings (`uv.toml`, `pip.conf`, `pnpm-workspace.yaml`, `.pnpmfile.cjs`, `.yarnrc*`, `bunfig.toml`), other lockfiles and manifests, compose and Dockerfile variants, `.node-version`.
-  Since CHB-207 it also holds `.terraform.lock.hcl` and `versions.tf`.
+  Since [CHB-207](https://islomar.atlassian.net/browse/CHB-207) it also holds `.terraform.lock.hcl` and `versions.tf`.
 - Image build and compose files match in any case: `Dockerfile`, `Dockerfile.*`, `*.Dockerfile`, `Containerfile*`, `*.Containerfile`, and `compose` and `docker-compose` with `.yaml` or `.yml`.
   Docker and Podman accept any file name with `-f`, and macOS and Windows file systems ignore case.
   Other names match in exact case.
 - The check passes when no supply-chain file changed, or the human's latest deciding review approves the head commit, or the PR is Dependabot's:
   - the PR author is `dependabot[bot]`;
   - every commit has author `dependabot[bot]`, committer `web-flow` and a signature GitHub verified.
-    GitHub records Dependabot commits this way (PRs #1 to #4). The committer is `web-flow`, not `dependabot[bot]`.
+    GitHub records Dependabot commits this way (PRs [#1](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/1) to [#4](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/4)). The committer is `web-flow`, not `dependabot[bot]`.
   - the API lists every commit of the PR (`pulls/{n}/commits` stops at 250);
   - the update is safe. `update_risks` classifies it from the `updated-dependencies` trailer Dependabot writes in each commit message.
-    Every commit must carry the same trailer. Safe: patch, minor (0.x included, CHB-206), and GitHub Actions bumps without an update type (ecosystem from the `dependabot/<ecosystem>/` branch name).
-    Needs the human: an unknown or missing update type, a trailer that does not parse. Majors and Playwright are safe since CHB-262.
+    Every commit must carry the same trailer. Safe: patch, minor (0.x included, [CHB-206](https://islomar.atlassian.net/browse/CHB-206)), and GitHub Actions bumps without an update type (ecosystem from the `dependabot/<ecosystem>/` branch name).
+    Needs the human: an unknown or missing update type, a trailer that does not parse. Majors and Playwright are safe since [CHB-262](https://islomar.atlassian.net/browse/CHB-262).
     The rules mirror `dependabot-auto-merge.yml`. Without this, an unknown update would merge with one approval from anyone, because the label is advisory.
-    Dependabot omits `update-type` for requirement-range updates (PR #2), so those need the human.
-    CHB-95 (security updates) reuses `update_risks`: a security fix merges unattended only if it is safe by these rules.
+    Dependabot omits `update-type` for requirement-range updates (PR [#2](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/2)), so those need the human.
+    [CHB-95](https://islomar.atlassian.net/browse/CHB-95) (security updates) reuses `update_risks`: a security fix merges unattended only if it is safe by these rules.
 - A change to release-age settings needs the human even from Dependabot:
   `min-release-age*` keys in any `.npmrc`, top-level `exclude-newer*` keys in any `uv.toml`, `exclude-newer*` keys under `[tool.uv]` in any `pyproject.toml`.
   The script compares parsed settings, so a dependency floor bump in `pyproject.toml` does not count.
@@ -239,14 +241,14 @@ Every Dependabot PR therefore waited for the human, auto-merge or not.
   `pull_request` includes `edited`, so a change of base branch re-runs it: the diff and the release-age comparison depend on the base.
   `edited` also fires on title and body edits. Those runs evaluate in full. A job skipped with `if:` reports success to a required check, and the concurrency group would let it replace a failing run.
   Both report a check run named `supply-chain` on the head commit. A concurrency group per PR and event cancels the older run of the same event.
-  A failed run stays red on the head commit and blocks the PR: GitHub does not replace it with the later passing run (seen on PR #103, CHB-184).
-  A `pull_request_review` run that passes re-runs the failed runs of the same head (`scripts/rerun_failed_supply_chain.py`, job permission `actions: write`).
+  A failed run stays red on the head commit and blocks the PR: GitHub does not replace it with the later passing run (seen on PR [#103](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/103), [CHB-184](https://islomar.atlassian.net/browse/CHB-184)).
+  A `pull_request_review` run that passes re-runs the failed runs of the same head ([`scripts/rerun_failed_supply_chain.py`](../../scripts/rerun_failed_supply_chain.py), job permission `actions: write`).
   The agent's App cannot re-run workflows; the workflow token can.
   A re-run reads the live reviews, so it passes only while the human's approval stands. A PR without that approval never reaches the re-run step.
   Every run that would pass reads the reviews once more as its last step, so a run that started before a dismissal fails if it finishes after it.
 - The trailer is trusted data: GitHub verified the commit, and only Dependabot can write to its branches (next bullet).
 - The workflow and the script run from the PR's merge commit. Their integrity rests on CODEOWNERS: both have their own human lines.
-- A second ruleset, `dependabot-branches` (`infra/github/ruleset.tf`), restricts creation and update of `refs/heads/dependabot/**/*`.
+- A second ruleset, `dependabot-branches` ([`infra/github/ruleset.tf`](../../infra/github/ruleset.tf)), restricts creation and update of `refs/heads/dependabot/**/*`.
   Its only bypass actor is Dependabot: `actor_type = "Integration"`, `actor_id = 29110` (`gh api /apps/dependabot`), mode `always`.
   GitHub lists Dependabot as an eligible bypass actor for rulesets.
   Without this ruleset, any actor with contents write (the agent App, the human) could push to a Dependabot branch.
@@ -257,27 +259,27 @@ Consequences:
 - Nobody but Dependabot can push to a Dependabot branch. "Update branch" fails there too.
   To refresh a Dependabot PR, comment `@dependabot rebase`. To change one, close it and open a new PR from another branch.
 - Deletion stays open: deleting a branch cannot forge a commit, and `delete_branch_on_merge` must still remove merged Dependabot branches.
-- GitHub Actions bumps change `.github/workflows/`, which stays in CODEOWNERS. They keep needing the human.
-  Next step, after CHB-86 removes `workflows: write` from the agent App: move `/.github/workflows/` out of CODEOWNERS and add it to the script's supply-chain set.
+- GitHub Actions bumps change [`.github/workflows/`](../../.github/workflows/), which stays in CODEOWNERS. They keep needing the human.
+  Next step, after [CHB-86](https://islomar.atlassian.net/browse/CHB-86) removes `workflows: write` from the agent App: move [`/.github/workflows/`](../../.github/workflows/) out of CODEOWNERS and add it to the script's supply-chain set.
   Without that second part, Actions pins lose all protection.
-- First real run, on PR #115 itself (2026-11-13): the re-run step failed with `ModuleNotFoundError: No module named 'check_supply_chain'`.
+- First real run, on PR [#115](https://github.com/islomar-software-garden/corporate-hotel-booking/pull/115) itself (2026-11-13): the re-run step failed with `ModuleNotFoundError: No module named 'check_supply_chain'`.
   `python3 -I` leaves the script's folder off `sys.path`. Fixed in the same PR, with a test that starts the script the way the workflow does.
 - Unverified: the re-run step on a real PR after that fix.
-  Test it on the first human-approved supply-chain PR after CHB-184 merges: the merge box must turn green after the approval, without a manual re-run.
+  Test it on the first human-approved supply-chain PR after [CHB-184](https://islomar.atlassian.net/browse/CHB-184) merges: the merge box must turn green after the approval, without a manual re-run.
 - Human-authored PRs cannot pass through human approval, because GitHub blocks self-approval. The ruleset's required approval blocks them anyway.
 
 ## Consequences
 
 - Fewer PRs: one per group and week, plus majors and 0.x updates.
-- Most backend updates needed a human, because fastapi, uvicorn and ruff are 0.x. Since CHB-206 their minors and patches merge when CI passes.
+- Most backend updates needed a human, because fastapi, uvicorn and ruff are 0.x. Since [CHB-206](https://islomar.atlassian.net/browse/CHB-206) their minors and patches merge when CI passes.
 - Adding `exclude-newer` re-locked the backend to versions at least 7 days old. Nine packages moved back one release, and the ruff floor moved from 0.17.4 to 0.17.3.
 - A Dependabot security fix younger than 7 days passes the release-age check when it is exactly the first patched version of an open alert.
   Any other entry younger than 7 days fails until a person adds an exemption.
   Dependabot cooldown does not delay security updates. For uv, `exclude-newer` still does (see above).
 - Unattended merge starts only when these exist:
   the GitHub App with its Dependabot secrets, the `main` ruleset requiring `backend`, `frontend`, `e2e`, `supply-chain` and `dependency-review`, and the `allow auto-merge` setting.
-  The ruleset requires 1 approval. The App approval must count (CHB-88).
+  The ruleset requires 1 approval. The App approval must count ([CHB-88](https://islomar.atlassian.net/browse/CHB-88)).
   A user report says an App approval with contents read shows as "approved with read-only permissions" and does not count.
   The auto-merge token has contents write.
-- When an update breaks something, the fix includes a test that catches the break. See `docs/knowledge/dependency-update-breaks-get-a-test.md`.
-- Findings from the setup: `docs/knowledge/release-age-applies-at-lock-time.md`.
+- When an update breaks something, the fix includes a test that catches the break. See [`docs/knowledge/dependency-update-breaks-get-a-test.md`](../knowledge/dependency-update-breaks-get-a-test.md).
+- Findings from the setup: [`docs/knowledge/release-age-applies-at-lock-time.md`](../knowledge/release-age-applies-at-lock-time.md).

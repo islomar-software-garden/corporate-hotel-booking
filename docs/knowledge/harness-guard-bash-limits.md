@@ -8,13 +8,13 @@
 
 # The harness guard reads Bash text, so it has gaps
 
-Found on 2026-11-10 on CHB-158: an agent on a product-epic ticket edited `.github/workflows/ci.yml` through Bash.
+Found on 2026-11-10 on [CHB-158](https://islomar.atlassian.net/browse/CHB-158): an agent on a product-epic ticket edited [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) through Bash.
 The Write and Edit guard did not see it.
-CHB-165 extended `factory/hooks/deny_harness_edits.py` to Bash commands.
+[CHB-165](https://islomar.atlassian.net/browse/CHB-165) extended [`factory/hooks/deny_harness_edits.py`](../../factory/hooks/deny_harness_edits.py) to Bash commands.
 
 The guard reads the command text.
 It does not run the command or follow what a program does.
-It denies a command that writes a path under `.claude/`, `factory/` or `.github/` on a product-epic ticket branch.
+It denies a command that writes a path under [`.claude/`](../../.claude/), [`factory/`](../../factory/) or [`.github/`](../../.github/) on a product-epic ticket branch.
 
 It catches:
 
@@ -37,5 +37,5 @@ It does not catch:
 It can deny a command that only looks like a write: a here-document read by a shell that contains such text, or interpreter code that mentions a harness path and writes elsewhere.
 Rewrite the command, or make the change in a factory ticket.
 
-The backstop is code-owner review of `.claude/`, `factory/` and `.github/`.
+The backstop is code-owner review of [`.claude/`](../../.claude/), [`factory/`](../../factory/) and [`.github/`](../../.github/).
 The guard stops accidents, not a deliberate bypass.

@@ -23,8 +23,8 @@ Prose rules get ignored. Rules enforced by hooks and checks get followed.
 - Every finding from a postmortem or a correction becomes, in order of preference:
   1. a hook, check or tool;
   2. a change to a skill or workflow;
-  3. a document in `docs/knowledge/`;
+  3. a document in [`docs/knowledge/`](../knowledge/);
   4. rejected, with the reason recorded.
 - No instruction file points to personal agent memory.
-- Changes to the harness (`.claude/`, `factory/`, `.github/`) need human review.
+- Changes to the harness ([`.claude/`](../../.claude/), [`factory/`](../../factory/), [`.github/`](../../.github/)) need human review.
 - Gates trust exit codes, never output text.

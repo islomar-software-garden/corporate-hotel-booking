@@ -25,11 +25,11 @@ The repository also hosts the software factory that builds the app.
 - Backend: Python 3.15 with FastAPI, managed with uv. Ruff, strict Pyright, pytest, mutmut.
 - Frontend: React with TypeScript on Vite. oxlint, Prettier, Vitest, Testing Library.
 - End-to-end: Playwright against the production container.
-- One repository: `backend/`, `frontend/`, `e2e/`, `factory/`, `docs/`.
+- One repository: [`backend/`](../../backend/), [`frontend/`](../../frontend/), [`e2e/`](../../e2e/), [`factory/`](../../factory/), [`docs/`](../).
 - In production, FastAPI serves the built frontend. One container, one origin, no CORS.
 
 ## Consequences
 
 - Python 3.15.2 was checked on 2026-11-05: FastAPI, pydantic-core, pyright and mutmut install.
   If a later dependency lacks 3.15 wheels, fall back to 3.14 and supersede this record.
-- `factory/` may move to its own repository later.
+- [`factory/`](../../factory/) may move to its own repository later.

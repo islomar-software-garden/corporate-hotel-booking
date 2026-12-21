@@ -34,6 +34,6 @@ Out of scope: denial of service, automated scanner output without a working impa
 ## What is in place
 
 - Secret scanning and push protection are on ([`infra/github/repository.tf`](infra/github/repository.tf)). GitHub refuses a push that contains a known secret format.
-- Dependabot alerts are on. Dependency updates go through the supply-chain check before they merge.
+- Dependabot alerts are on. Dependency updates go through the [supply-chain check](.github/workflows/supply-chain.yml) before they merge.
 - Secrets for workflows live in environments that only the `main` branch can use ([ADR-d7b7](docs/decisions/ADR-d7b7-agent-github-identity.md)).
-- The agent acts through its own GitHub App, bound by the `main` ruleset, and its own Jira account ([ADR-d7b7](docs/decisions/ADR-d7b7-agent-github-identity.md)).
+- The agent acts through its own GitHub App, bound by the [`main` ruleset](infra/github/ruleset.tf), and its own Jira account ([ADR-d7b7](docs/decisions/ADR-d7b7-agent-github-identity.md)).

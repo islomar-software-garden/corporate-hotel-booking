@@ -14,19 +14,19 @@
 
 Every CHB ticket has one of three priorities: High, Medium or Low.
 Jira also offers Highest and Lowest. CHB does not use Lowest.
-Highest marks an expedite ticket and nothing else (CHB-157): only `factory/bin/jira create --expedite` sets it, and the wrapper refuses it everywhere else.
-See `kanban.md`, Expedite.
-The Jira Free plan has no priority schemes, so the global list stays and this rule limits it (CHB-128).
+Highest marks an expedite ticket and nothing else ([CHB-157](https://islomar.atlassian.net/browse/CHB-157)): only `factory/bin/jira create --expedite` sets it, and the wrapper refuses it everywhere else.
+See [`kanban.md`](kanban.md), Expedite.
+The Jira Free plan has no priority schemes, so the global list stays and this rule limits it ([CHB-128](https://islomar.atlassian.net/browse/CHB-128)).
 
 ## High
 
 Leaving the ticket open risks harm now.
 
-- A bug that affects users in production. It is an expedite ticket (Highest, straight to In Progress, `kanban.md`, Expedite) and the agent tells the human at once.
+- A bug that affects users in production. It is an expedite ticket (Highest, straight to In Progress, [`kanban.md`](kanban.md), Expedite) and the agent tells the human at once.
   When another expedite ticket is open, it is High and goes to Ready (trigger 1, something is broken) at the top.
 - The delivery pipeline is broken: CI on `main`, the deploy, a required check, or anything that stops a change from reaching production.
   CI on `main` or the deploy broken is an expedite ticket too. A leaking secret also is.
-- The agent cannot work: `factory/bin/as-agent`, `factory/bin/jira`, a hook or a credential fails, and no agent can commit, push or update Jira.
+- The agent cannot work: [`factory/bin/as-agent`](../../factory/bin/as-agent), [`factory/bin/jira`](../../factory/bin/jira), a hook or a credential fails, and no agent can commit, push or update Jira.
 - Something else is broken: a feature, check, link or command does not do what it says, or a document states something false.
 - Security: a secret, token or private data can leak; private content can reach a public repository; an authentication or permission bypass; a supply-chain path that merges unreviewed code.
 - Data loss or a destructive change: a command, script or Terraform plan can delete or overwrite data, infrastructure or repository state.
@@ -52,7 +52,7 @@ The ticket can wait indefinitely at no cost.
 - A bug report is High from the start.
 - Among High tickets, production bugs come first, then a broken pipeline, then the rest by the human's rank.
 - Priority sets the rank. `factory/bin/jira sort-todo` keeps Ready in priority order: tickets that can start, High, Medium, then Low,
-  then blocked tickets (CHB-148, `kanban.md`, Ready). Backlog is not sorted. The rank within a priority decides the order of work there.
+  then blocked tickets ([CHB-148](https://islomar.atlassian.net/browse/CHB-148), [`kanban.md`](kanban.md), Ready). Backlog is not sorted. The rank within a priority decides the order of work there.
   A High ticket sits below a Medium or Low ticket only while an open dependency blocks it.
 - The agent sets the priority when it creates a ticket (`factory/bin/jira create --priority`), with the reason in one line of the description.
 - Between two levels, take the higher one and say so in the ticket.

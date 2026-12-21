@@ -23,7 +23,7 @@ Input: one ticket key, for example `CHB-164`. If none is given, ask for it.
 
 1. Read the ticket: `factory/bin/jira view CHB-<n>`. Never use `acli`.
 2. Take the lines under the section headed "Acceptance criteria".
-   Skip "Acceptance criteria (Validating)": it has its own rules in `docs/process/kanban.md`, Validating.
+   Skip "Acceptance criteria (Validating)": it has its own rules in [`docs/process/kanban.md`](../../../docs/process/kanban.md), Validating.
    If the ticket has no such section, print `REJECT: no Acceptance criteria section` and stop.
 3. Split the section into criteria: one per list item (or per numbered line such as `AC1.`).
    A sub-list belongs to its parent item; judge the item and each sub-item.
@@ -62,4 +62,4 @@ review-acceptance-criteria CHB-<n>: <PASS | REJECT>
 ## After a REJECT
 
 The agent that wrote the criteria rewrites them (`factory/bin/jira section CHB-<n> --heading "Acceptance criteria" --body-file FILE`)
-and runs `/review-acceptance-criteria` again. A criterion that needs an owner decision goes to the owner; see `docs/process/kanban.md`, Ready.
+and runs `/review-acceptance-criteria` again. A criterion that needs an owner decision goes to the owner; see [`docs/process/kanban.md`](../../../docs/process/kanban.md), Ready.

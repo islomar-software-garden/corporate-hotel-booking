@@ -108,7 +108,7 @@ The schema cannot drift from the code because the code is its source.
 Locally the same paths work on <http://localhost:5173> (`make dev`) and <http://localhost:8080> (`make up`).
 On <http://localhost:8000> (the `make dev` backend alone) the Swagger UI page has no assets: the dev server on port 5173 provides them.
 
-The backend sends a strict `Content-Security-Policy` and other security headers on every response (`backend/src/chb/security_headers.py`).
+The backend sends a strict `Content-Security-Policy` and other security headers on every response ([`backend/src/chb/security_headers.py`](backend/src/chb/security_headers.py)).
 Swagger UI comes from the `swagger-ui-dist` npm package, copied into the frontend build and served from `/api/docs-assets`, so the policy names no CDN.
 ReDoc is off: it has no self-hosted copy.
 
@@ -205,25 +205,25 @@ Package installs, linters and tests run code from npm and PyPI.
 .devcontainer/run make test-backend FILE=tests/test_health.py
 ```
 
-A Claude Code hook (`factory/hooks/route_to_sandbox.py`) denies these commands on the host and names this form.
+A Claude Code hook ([`factory/hooks/route_to_sandbox.py`](factory/hooks/route_to_sandbox.py)) denies these commands on the host and names this form.
 The git pre-commit hook runs `make check` here too. You need Docker; the first run builds the image (about a minute).
 
 What the container gets:
 
-- No secret. No host environment variable, keyring, 1Password, Claude Code or Jira access. Commands that need a secret (`factory/bin/as-agent`, `factory/bin/jira`, `git push`) run on the host.
+- No secret. No host environment variable, keyring, 1Password, Claude Code or Jira access. Commands that need a secret ([`factory/bin/as-agent`](factory/bin/as-agent), [`factory/bin/jira`](factory/bin/jira), `git push`) run on the host.
 - The checkout, read-only, at its own path, so git worktrees work.
-  Only `backend/`, `backend-typescript/` and `frontend/` are writable: the container cannot change a hook, script or Makefile that the host runs.
+  Only [`backend/`](backend/), [`backend-typescript/`](backend-typescript/) and [`frontend/`](frontend/) are writable: the container cannot change a hook, script or Makefile that the host runs.
   Changes in those folders show in `git status`; files git ignores there do not.
-  An empty folder hides the host's Python environment in backend/ (`.venv`), if it has one.
+  An empty folder hides the host's Python environment in [backend/](backend/) (`.venv`), if it has one.
   If the container makes that `.venv`, or a `.git` or bare repository in a writable folder, the launcher stops with exit code 3: the host could run code from it.
-- The installed packages of `frontend/` and `backend-typescript/` in one Docker volume each per checkout
+- The installed packages of [`frontend/`](frontend/) and [`backend-typescript/`](backend-typescript/) in one Docker volume each per checkout
   (`chb-sandbox-nm-<hash>` and `chb-sandbox-nm-ts-<hash>`), apart from the host folders.
   `npm ci` runs there when the folder's `package-lock.json` changes.
 - A cache volume for uv and npm (`chb-sandbox-cache`).
-- Outbound HTTPS only to the hosts in `.devcontainer/allowed-hosts.txt`.
+- Outbound HTTPS only to the hosts in [`.devcontainer/allowed-hosts.txt`](.devcontainer/allowed-hosts.txt).
 
 At every start, `init-firewall.sh` (as root) resolves the listed hosts, adds GitHub's published address ranges and rejects any other outbound traffic.
-The launcher fetches GitHub's ranges (`https://api.github.com/meta`) on the host and keeps them for 6 hours in `~/.cache/chb-sandbox/github-ranges.txt`, mounted read-only (CHB-256).
+The launcher fetches GitHub's ranges (`https://api.github.com/meta`) on the host and keeps them for 6 hours in `~/.cache/chb-sandbox/github-ranges.txt`, mounted read-only ([CHB-256](https://islomar.atlassian.net/browse/CHB-256)).
 GitHub allows 60 unauthenticated calls per hour per IP. When it refuses, the launcher uses a cache up to 7 days old and says so; with no such cache, it names the time the limit resets.
 If any step fails, it blocks all traffic but loopback and the command does not run.
 Then `entry.sh` runs the command as user `agent`, with no capabilities and no sudo, so it cannot change the rules.
@@ -231,9 +231,9 @@ To test the firewall: `.devcontainer/run python3 -I /usr/local/share/devcontaine
 
 Change the allow list:
 
-1. Add one bare host name per line to `.devcontainer/allowed-hosts.txt`, with a comment that names the command that needs it. No scheme, port, path or wildcard.
+1. Add one bare host name per line to [`.devcontainer/allowed-hosts.txt`](.devcontainer/allowed-hosts.txt), with a comment that names the command that needs it. No scheme, port, path or wildcard.
 2. Run `python3 -I -m unittest discover -s scripts/tests -p 'test_devcontainer_*.py'`.
-3. The next `.devcontainer/run` builds a new image: the image tag is a hash of the files in `.devcontainer/`.
+3. The next [`.devcontainer/run`](.devcontainer/run) builds a new image: the image tag is a hash of the files in [`.devcontainer/`](.devcontainer/).
 
 Limits:
 
@@ -248,19 +248,19 @@ Limits:
 
 | Path | Content |
 |---|---|
-| `.devcontainer/` | Sandbox container for third-party code, egress allow list |
-| `backend/` | FastAPI app, Python 3.15, uv |
-| `backend-typescript/` | Fastify app, TypeScript, npm. Not deployed yet (ADR-8a8a) |
-| `frontend/` | React + TypeScript, Vite |
-| `e2e/` | Playwright tests against the production container |
-| `factory/` | Agent workflows, orchestrator, notifier |
-| `scripts/` | Git hook and dependency checks |
-| `docs/decisions/` | Decision records |
-| `docs/specs/` | Product specs |
-| `docs/knowledge/` | Learnings |
-| `docs/assets/github-apps/` | Avatars of the agent and reviewer GitHub Apps: SVG source and the uploaded 512×512 PNG |
-| `docs/postmortems/` | One per ticket |
-| `docs/sessions/` | Curated agent session logs |
+| [`.devcontainer/`](.devcontainer/) | Sandbox container for third-party code, egress allow list |
+| [`backend/`](backend/) | FastAPI app, Python 3.15, uv |
+| [`backend-typescript/`](backend-typescript/) | Fastify app, TypeScript, npm. Not deployed yet ([ADR-8a8a](docs/decisions/ADR-8a8a-two-backends-typescript-leads.md)) |
+| [`frontend/`](frontend/) | React + TypeScript, Vite |
+| [`e2e/`](e2e/) | Playwright tests against the production container |
+| [`factory/`](factory/) | Agent workflows, orchestrator, notifier |
+| [`scripts/`](scripts/) | Git hook and dependency checks |
+| [`docs/decisions/`](docs/decisions/) | Decision records |
+| [`docs/specs/`](docs/specs/) | Product specs |
+| [`docs/knowledge/`](docs/knowledge/) | Learnings |
+| [`docs/assets/github-apps/`](docs/assets/github-apps/) | Avatars of the agent and reviewer GitHub Apps: SVG source and the uploaded 512×512 PNG |
+| [`docs/postmortems/`](docs/postmortems/) | One per ticket |
+| [`docs/sessions/`](docs/sessions/) | Curated agent session logs |
 
 ## Process
 
@@ -268,9 +268,9 @@ Pushes to `main` run CI. When CI passes, the deploy workflow builds the image, d
 
 - Tasks live in Jira, space `CHB`: [board](https://islomar.atlassian.net/jira/software/projects/CHB/boards/2). [`docs/process/kanban.md`](docs/process/kanban.md) defines each status.
 - Jira tracks setup and factory work too. [`TODO.md`](TODO.md) lists the epics.
-- One ticket, one short-lived branch, one pull request. See `docs/decisions/ADR-0faf-short-lived-branches.md`.
-- Merged is not done. See `docs/decisions/ADR-ad3e-definition-of-done.md`.
-- Dependabot updates arrive every weekday. Safe ones merge without a person once the setup in `docs/decisions/ADR-ebe6-unattended-dependency-updates.md` is complete.
+- One ticket, one short-lived branch, one pull request. See [`docs/decisions/ADR-0faf-short-lived-branches.md`](docs/decisions/ADR-0faf-short-lived-branches.md).
+- Merged is not done. See [`docs/decisions/ADR-ad3e-definition-of-done.md`](docs/decisions/ADR-ad3e-definition-of-done.md).
+- Dependabot updates arrive every weekday. Safe ones merge without a person once the setup in [`docs/decisions/ADR-ebe6-unattended-dependency-updates.md`](docs/decisions/ADR-ebe6-unattended-dependency-updates.md) is complete.
 
 ### CI
 
@@ -280,11 +280,11 @@ CodeQL alerts also appear in the repository's Security tab. Dependency review re
 
 - CodeQL: GitHub's default setup scans Actions, JavaScript/TypeScript and Python on every pull request, on every push to `main` and weekly.
   Checks: `Analyze (actions)`, `Analyze (javascript-typescript)`, `Analyze (python)`. Alerts: Security > Code scanning.
-  `infra/github/guards.tf` fails the plan if default setup is off (CHB-134).
-- Dependency review: `.github/workflows/dependency-review.yml` fails a pull request that adds or upgrades to a dependency with a known vulnerability of severity high or above.
-  Check: `dependency-review`, with the vulnerable packages in its job summary. It blocks a merge only once `required_checks` in `infra/github/repository.tf` names it.
+  [`infra/github/guards.tf`](infra/github/guards.tf) fails the plan if default setup is off ([CHB-134](https://islomar.atlassian.net/browse/CHB-134)).
+- Dependency review: [`.github/workflows/dependency-review.yml`](.github/workflows/dependency-review.yml) fails a pull request that adds or upgrades to a dependency with a known vulnerability of severity high or above.
+  Check: `dependency-review`, with the vulnerable packages in its job summary. It blocks a merge only once `required_checks` in [`infra/github/repository.tf`](infra/github/repository.tf) names it.
   Alerts for dependencies already on `main` come from Dependabot: Security > Dependabot.
-- zizmor scans `.github/workflows/` for weak workflow settings (CHB-189): `make check-workflows`, part of `make check` and of the `backend` job.
+- zizmor scans [`.github/workflows/`](.github/workflows/) for weak workflow settings ([CHB-189](https://islomar.atlassian.net/browse/CHB-189)): `make check-workflows`, part of `make check` and of the `backend` job.
   It fails on a finding of medium severity or above. Each finding names the audit, the file and line, and links the audit's page on <https://docs.zizmor.sh/audits/>.
   Fix the workflow, or ignore one finding on its line with `# zizmor: ignore[<audit>]` and a one-line reason above it.
   It runs offline: the audits that need the GitHub API (`known-vulnerable-actions`, `impostor-commit`, `ref-confusion`) do not run.

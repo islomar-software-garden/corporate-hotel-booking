@@ -8,7 +8,7 @@
 
 # Release age applies at lock time, not at install time
 
-Found on 2026-11-06 while setting up the dependency cooldown (ADR-ebe6).
+Found on 2026-11-06 while setting up the dependency cooldown ([ADR-ebe6](../decisions/ADR-ebe6-unattended-dependency-updates.md)).
 
 - `npm ci` with `min-release-age=7` installed vite 8.3.6, published one day earlier, from the lockfile.
 - `uv sync --locked` and `uv sync --frozen` accepted a `uv.lock` with uploads inside the `exclude-newer` window.
@@ -19,7 +19,7 @@ Found on 2026-11-06 while setting up the dependency cooldown (ADR-ebe6).
   Checked over seconds, not days: the cutoff only moves forward and the locked uploads stay behind it.
 - `uv lock --upgrade-package boto3==1.43.127` with `exclude-newer = "7 days"` failed on 2026-11-10 (uv 0.13.7):
   `boto3` was filtered by `exclude-newer`, the requested version was one day old.
-  Dependabot locks uv with that command, so it cannot open a uv security PR for a fix younger than the window (CHB-145).
+  Dependabot locks uv with that command, so it cannot open a uv security PR for a fix younger than the window ([CHB-145](https://islomar.atlassian.net/browse/CHB-145)).
 
-Rule: CI checks every lockfile change with `scripts/check_release_age.py`.
+Rule: CI checks every lockfile change with [`scripts/check_release_age.py`](../../scripts/check_release_age.py).
 The install commands do not.

@@ -8,7 +8,7 @@
 
 # A dependency update that breaks something gets a test
 
-Agreed on 2026-11-06 with the unattended dependency updates (ADR-ebe6).
+Agreed on 2026-11-06 with the unattended dependency updates ([ADR-ebe6](../decisions/ADR-ebe6-unattended-dependency-updates.md)).
 
 Rule: when a dependency update breaks the app, the build or a tool, the fix includes an automated test that fails on that break.
 CI then catches the next regression of the same kind, and the next update of that dependency can merge without a person.
@@ -17,6 +17,6 @@ Examples:
 
 - A new FastAPI version changes a response shape: add an API test that asserts the shape.
 - A Vite or plugin update breaks the production build: the e2e job already builds the image; add the assertion that would have failed.
-- A Playwright update needs a new browser image: `scripts/check_playwright_image.py` fails on the mismatch.
+- A Playwright update needs a new browser image: [`scripts/check_playwright_image.py`](../../scripts/check_playwright_image.py) fails on the mismatch.
 
 A fix without a test leaves the next update to a person.

@@ -12,11 +12,11 @@
 
 # TypeScript backend
 
-Fastify, Zod and OpenTelemetry. It answers like the Python backend in `backend/`. The decisions are in
+Fastify, Zod and OpenTelemetry. It answers like the Python backend in [`backend/`](../backend/). The decisions are in
 [ADR-8a8a](../docs/decisions/ADR-8a8a-two-backends-typescript-leads.md). It runs on Cloud Run as the service
-`chb-typescript`, next to the Python service `chb`, and serves the same frontend build (CHB-229).
-The image is the `typescript` target of the root `Dockerfile`; `.github/workflows/deploy.yml` deploys it.
-Traces and metrics go to Google's Telemetry API in production, like the Python backend's (`src/telemetry.ts`, CHB-261).
+`chb-typescript`, next to the Python service `chb`, and serves the same frontend build ([CHB-229](https://islomar.atlassian.net/browse/CHB-229)).
+The image is the `typescript` target of the root `Dockerfile`; [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) deploys it.
+Traces and metrics go to Google's Telemetry API in production, like the Python backend's ([`src/telemetry.ts`](src/telemetry.ts), [CHB-261](https://islomar.atlassian.net/browse/CHB-261)).
 
 ## Commands
 
@@ -49,12 +49,12 @@ Agents run them in the sandbox container: see the root [README](../README.md), "
 
 - The OpenTelemetry SDK is pinned to 0.300.x, and `@fastify/otel` to 1.0.1, the last release that uses the same 0.300.x packages.
   The OTLP proto exporters, `sdk-metrics` and `core` are direct dependencies at the versions the SDK already installs.
-  `.github/dependabot.yml` holds both back. Move them together in one PR.
-- `protobufjs` comes with the SDK. Its install script is denied in `package.json` (`allowScripts`).
+  [`.github/dependabot.yml`](../.github/dependabot.yml) holds both back. Move them together in one PR.
+- `protobufjs` comes with the SDK. Its install script is denied in [`package.json`](package.json) (`allowScripts`).
 
 ## Differences from the Python backend
 
-- Google authentication only through the metadata server, so only on Google Cloud: no extra dependency (`src/google-auth.ts`).
+- Google authentication only through the metadata server, so only on Google Cloud: no extra dependency ([`src/google-auth.ts`](src/google-auth.ts)).
   Python's `google.auth.default()` also accepts local credentials.
 - No log export over OTLP (`OTEL_LOGS_EXPORTER`): logs reach Cloud Logging from stdout.
 - A 404's span ends after its response, so it goes out with the next flush.

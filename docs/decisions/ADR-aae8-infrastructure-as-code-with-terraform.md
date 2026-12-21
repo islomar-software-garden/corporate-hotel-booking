@@ -14,7 +14,7 @@
 
 - Status: accepted
 - Date: 2026-11-06
-- Amended 2026-12-08 (CHB-251): stage 2 of the rollout starts. CI applies `infra/gcp` on `main` behind the human's approval; `infra/github` stays a local apply. See [ADR-48ca](ADR-48ca-ci-applies-infra-gcp-behind-approval.md).
+- Amended 2026-12-08 ([CHB-251](https://islomar.atlassian.net/browse/CHB-251)): stage 2 of the rollout starts. CI applies [`infra/gcp`](../../infra/gcp/) on `main` behind the human's approval; [`infra/github`](../../infra/github/) stays a local apply. See [ADR-48ca](ADR-48ca-ci-applies-infra-gcp-behind-approval.md).
 
 ## Context
 
@@ -24,13 +24,13 @@ Hand-made infrastructure cannot be reviewed, reproduced or rolled back.
 
 ## Decision
 
-- Terraform manages all infrastructure in `infra/`: Google Cloud, GitHub repository settings and monitoring.
+- Terraform manages all infrastructure in [`infra/`](../../infra/): Google Cloud, GitHub repository settings and monitoring.
 - State lives in a versioned GCS bucket. The bucket is the one resource created by hand (bootstrap).
 - Resources created by hand come in through `import` blocks.
 - The deploy workflow keeps changing the Cloud Run image. Terraform ignores the image and client fields of the service.
 - Rollout order:
   1. The user runs `terraform apply` locally. CI runs `terraform plan` on pull requests.
-  2. CI applies only after the agent has its own GitHub identity, the `main` ruleset exists, CODEOWNERS covers `infra/`, and a protected environment gates the apply.
+  2. CI applies only after the agent has its own GitHub identity, the `main` ruleset exists, CODEOWNERS covers [`infra/`](../../infra/), and a protected environment gates the apply.
      Applying changes IAM, so it needs a stronger identity than the deploy service account.
 
 ## Alternatives rejected

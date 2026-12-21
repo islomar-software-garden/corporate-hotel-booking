@@ -25,26 +25,26 @@ Events created with the default `GITHUB_TOKEN` start no new workflow runs, so bo
 ## Decision
 
 - A GitHub App, installed only on this repository, acts for the agent and for automation workflows.
-- Amended 2026-12-01 (CHB-237): since CHB-221 the repository belongs to the organization `islomar-software-garden`.
+- Amended 2026-12-01 ([CHB-237](https://islomar.atlassian.net/browse/CHB-237)): since [CHB-221](https://islomar.atlassian.net/browse/CHB-221) the repository belongs to the organization `islomar-software-garden`.
   Both Apps, `chb-factory-agent` and `chb-factory-reviewer`, are installed on the organization for all repositories, not only this one.
-  Both are public until CHB-223 makes them private again.
+  Both are public until [CHB-223](https://islomar.atlassian.net/browse/CHB-223) makes them private again.
 - Permissions: contents, pull requests and workflows read and write; checks, actions and metadata read. No administration.
 - Tokens are short-lived and minted per run. The private key stays in 1Password and in a GitHub Actions secret.
 - The `main` ruleset applies to everyone except the Admin repository role: pull request, required checks `backend`, `frontend`, `e2e`, code-owner review on harness paths.
-- Amended 2026-11-07 (CHB-119): the Admin role bypasses the `main` ruleset, so the human can push directly to `main`.
+- Amended 2026-11-07 ([CHB-119](https://islomar.atlassian.net/browse/CHB-119)): the Admin role bypasses the `main` ruleset, so the human can push directly to `main`.
   Only the human holds that role. The agent App has no administration permission and stays bound by the ruleset.
-- Amended 2026-11-07 (CHB-86): the App keeps `workflows` write. The agent pushes workflow changes through pull requests like any other change.
+- Amended 2026-11-07 ([CHB-86](https://islomar.atlassian.net/browse/CHB-86)): the App keeps `workflows` write. The agent pushes workflow changes through pull requests like any other change.
   A workflow edited on an agent branch cannot reach secrets, because no secret depends on the App permission:
   - no repository-level Actions secrets exist;
   - the reviewer secrets live in the `reviewer` environment and the deploy runs in `production`; both allow only the `main` branch;
   - the agent App key is a Dependabot secret, given only to Dependabot runs;
-  - Google Cloud trusts GitHub OIDC for `refs/heads/main` (`infra/gcp/identities.tf`), and, read-only, for `pull_request` runs (ADR-3c1f, CHB-81);
+  - Google Cloud trusts GitHub OIDC for `refs/heads/main` ([`infra/gcp/identities.tf`](../../infra/gcp/identities.tf)), and, read-only, for `pull_request` runs ([ADR-3c1f](ADR-3c1f-read-only-planner-for-pull-requests.md), [CHB-81](https://islomar.atlassian.net/browse/CHB-81));
   - the default `GITHUB_TOKEN` is read-only, and Actions cannot approve pull requests.
   A live probe on 2026-11-07 (run 42422566406, throwaway branch) confirmed it: the job with `environment: reviewer` was rejected by the environment rule, and the job without it read an empty secret.
   A new secret goes in an environment limited to `main`, never at repository level.
-- Amended 2026-11-13 (CHB-181, change made by CHB-172): the agent App key is also a secret of the `agent-pr-updates` environment, which admits only `main`.
-  `.github/workflows/pr-updates.yml` reads it there. `infra/github/environments.tf` creates the environment.
-- Amended 2026-12-02 (CHB-222): `pr-updates.yml` pushes nothing any more. Its token asks for `pull-requests` write only, to label agent PRs that conflict with `main`.
+- Amended 2026-11-13 ([CHB-181](https://islomar.atlassian.net/browse/CHB-181), change made by [CHB-172](https://islomar.atlassian.net/browse/CHB-172)): the agent App key is also a secret of the `agent-pr-updates` environment, which admits only `main`.
+  [`.github/workflows/pr-updates.yml`](../../.github/workflows/pr-updates.yml) reads it there. [`infra/github/environments.tf`](../../infra/github/environments.tf) creates the environment.
+- Amended 2026-12-02 ([CHB-222](https://islomar.atlassian.net/browse/CHB-222)): `pr-updates.yml` pushes nothing any more. Its token asks for `pull-requests` write only, to label agent PRs that conflict with `main`.
 
 ## Alternatives rejected
 
