@@ -25,15 +25,15 @@ The maintainer answers within 7 days. This project pays no bug bounty.
 
 ## Scope
 
-- The app in `backend/`, `backend-typescript/` and `frontend/`, and its deployment on Google Cloud.
-- The factory: `factory/`, `.github/workflows/`, `infra/` and the agent's GitHub App and Jira access.
+- The app in [`backend/`](backend/), [`backend-typescript/`](backend-typescript/) and [`frontend/`](frontend/), and its deployment on Google Cloud.
+- The factory: [`factory/`](factory/), [`.github/workflows/`](.github/workflows/), [`infra/`](infra/) and the agent's GitHub App and Jira access.
 - A leaked secret in this repository or its history.
 
 Out of scope: denial of service, automated scanner output without a working impact, and the third-party services themselves (GitHub, Google Cloud, Atlassian, Anthropic, 1Password).
 
 ## What is in place
 
-- Secret scanning and push protection are on (`infra/github/repository.tf`). GitHub refuses a push that contains a known secret format.
+- Secret scanning and push protection are on ([`infra/github/repository.tf`](infra/github/repository.tf)). GitHub refuses a push that contains a known secret format.
 - Dependabot alerts are on. Dependency updates go through the supply-chain check before they merge.
-- Secrets for workflows live in environments that only the `main` branch can use (ADR-d7b7).
-- The agent acts through its own GitHub App, bound by the `main` ruleset, and its own Jira account (ADR-d7b7).
+- Secrets for workflows live in environments that only the `main` branch can use ([ADR-d7b7](docs/decisions/ADR-d7b7-agent-github-identity.md)).
+- The agent acts through its own GitHub App, bound by the `main` ruleset, and its own Jira account ([ADR-d7b7](docs/decisions/ADR-d7b7-agent-github-identity.md)).
