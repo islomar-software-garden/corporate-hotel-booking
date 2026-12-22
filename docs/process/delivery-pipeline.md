@@ -5,6 +5,7 @@
 - [Delivery pipeline](#delivery-pipeline)
   - [Workflows and triggers](#workflows-and-triggers)
   - [Terraform changes](#terraform-changes)
+  - [Security scan of production](#security-scan-of-production)
   - [Why two workflows chain through workflow_run](#why-two-workflows-chain-through-workflow_run)
   - [Required checks](#required-checks)
 
@@ -33,7 +34,7 @@ flowchart TD
     queue["Merge queue (merge_group)<br/>ci.yml again on the latest main"]
     merge["Squash merge into main"]
     cimain["ci.yml on main<br/>every job"]
-    deploy["deploy.yml (Deploy)<br/>gate, then deploy, then smoke, then record"]
+    deploy["deploy.yml (Deploy)<br/>gate, then deploy, then smoke, then record and zap"]
     tfplan["terraform-plan.yml (Terraform plan)<br/>plan after the human's approval, comment on the PR"]
     infra["infra-apply.yml (Infra apply)<br/>plan, then apply after the human's approval"]
     run[("Cloud Run service chb")]
@@ -86,6 +87,7 @@ flowchart TD
   The smoke job proves that the live app runs the new commit and works, by checking `/api/health` and running Playwright against the live URL.
   The record job writes when each release happened and what it carried, so delivery speed and failure rate can be measured
   ([CHB-74](https://islomar.atlassian.net/browse/CHB-74)). See [ADR-d5e6](../decisions/ADR-d5e6-deploy-on-cloud-run.md).
+  The zap job looks for weak HTTP security settings in production. See [Security scan of production](#security-scan-of-production).
 
 ## Terraform changes
 
@@ -132,6 +134,22 @@ sequenceDiagram
 
 How the human learns that a run waits: GitHub's notification to the environment's reviewer and the comment on the pull request.
 A Telegram message for a waiting or failed apply ([CHB-255](https://islomar.atlassian.net/browse/CHB-255)) and a reminder for a merged [`infra/github`](../../infra/github/) change ([CHB-254](https://islomar.atlassian.net/browse/CHB-254)) are planned, not built.
+
+## Security scan of production
+
+After the smoke tests pass, the `zap` job of [`deploy.yml`](../../.github/workflows/deploy.yml) runs an OWASP ZAP baseline scan of the live app ([CHB-25](https://islomar.atlassian.net/browse/CHB-25)).
+The scan is passive: it crawls the public app for about a minute and reads the responses, for example headers, cookies and cache rules.
+It sends no attack requests and uses no credentials.
+ZAP runs from the official image `ghcr.io/zaproxy/zaproxy:stable`, pinned by digest. Dependabot does not update that digest.
+
+[`.zap/rules.tsv`](../../.zap/rules.tsv) lists the alerts that may appear, each with an action (IGNORE, WARN or FAIL) and a reason.
+[`scripts/zap_alerts.py`](../../scripts/zap_alerts.py) fails the job when an alert is not listed or is listed as FAIL, and writes a table of every alert to the run summary.
+The HTML and JSON reports are kept as the run artifact `zap-baseline-report` for 14 days.
+To accept a new alert, add a line with its rule id and a reason. To fix one, remove its line in the pull request that fixes it,
+as [CHB-263](https://islomar.atlassian.net/browse/CHB-263) will for the missing Permissions-Policy and Cross-Origin headers.
+
+The scan never blocks or rolls back a deploy: the deploy is done when it runs, and a header warning should not stop an urgent fix.
+Limit: a failed scan notifies no one. It shows only in the Actions run.
 
 ## Why two workflows chain through workflow_run
 
