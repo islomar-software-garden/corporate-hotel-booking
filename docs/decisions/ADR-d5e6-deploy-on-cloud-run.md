@@ -25,6 +25,7 @@
 - Status: accepted. The "one service" count is superseded by [ADR-8a8a](ADR-8a8a-two-backends-typescript-leads.md): two services.
 - Date: 2026-11-05
 - Amended 2026-12-23 ([CHB-275](https://islomar.atlassian.net/browse/CHB-275)): new title, the cost reason, and a comparison with AWS and Azure. The decision does not change.
+  It also adds a [database comparison](#database-neon-cloud-sql-or-firestore) with a proposal that is not accepted yet.
 
 ## Context
 
