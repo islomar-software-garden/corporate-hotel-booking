@@ -8,6 +8,7 @@
   - [Alternatives rejected](#alternatives-rejected)
   - [Comparison with AWS and Azure, written after the decision](#comparison-with-aws-and-azure-written-after-the-decision)
     - [Containers](#containers)
+    - [Kubernetes](#kubernetes)
     - [Other services](#other-services)
     - [Monthly cost with PostgreSQL](#monthly-cost-with-postgresql)
     - [Pros and cons](#pros-and-cons)
@@ -63,6 +64,23 @@ The free compute of Cloud Run is 50 hours a month of one active instance with 1 
 
 AWS App Runner was the closest AWS match to Cloud Run. It is [closed to new customers](https://docs.aws.amazon.com/apprunner/latest/dg/apprunner-availability-change.html).
 
+### Kubernetes
+
+Each provider also runs managed Kubernetes. The costs are for one small container that runs all month, without a load balancer or a database.
+
+| | Google GKE Autopilot | AWS EKS | Azure AKS |
+| --- | --- | --- | --- |
+| Control plane | $0.10 an hour. A [monthly credit of $74.40](https://cloud.google.com/kubernetes-engine/pricing) covers one cluster | [$0.10 an hour](https://aws.amazon.com/eks/pricing/), about $73 a month. $0.60 on an old Kubernetes version | [Free tier](https://azure.microsoft.com/en-us/pricing/details/kubernetes-service/) without an SLA, or $0.10 an hour with one |
+| Compute | Per pod: [$0.0445 per vCPU and $0.0049 per GiB](https://cloud.google.com/kubernetes-engine/pricing) an hour (Iowa) | Per node: `t4g.small` at $0.0184 an hour (Ireland) | Per node: [at least 4 vCPUs](https://learn.microsoft.com/en-us/azure/aks/use-system-pools) for the system pool, from $0.148 an hour (West Europe) |
+| Smallest cost per month | About $10 for a pod with 0.25 vCPU and 0.5 GiB | About $86 with one node | About $108 with one node |
+
+- Kubernetes gives this app nothing it needs now. It has two stateless services, one instance each, and no team that runs a cluster.
+- It costs more than Cloud Run, which is free at this traffic, and it adds work: manifests, cluster upgrades and network rules.
+- Pro: the same manifests run on the three providers, so a later move is cheaper. The database, login and telemetry stay tied to the provider.
+- Google is the cheapest of the three for Kubernetes. If the app needs it later, this decision still holds.
+- The EKS and AKS node prices are for ARM machines. The image would need an ARM build. Azure asks for at least two nodes in a production system pool, which doubles its cost.
+- The Azure price API lists a `FreeTierInfrastructureCost` of $0.05 an hour for AKS since 2026-10-01. The pricing page does not mention it. When it applies is not known.
+
 ### Other services
 
 The app will need more than containers. "Free" means a monthly allowance with no end date on the page, unless the cell says otherwise.
@@ -94,7 +112,7 @@ The regions differ, so the totals are not exact equivalents: Cloud SQL uses Iowa
 | --- | --- |
 | Cloud Run and Neon free | $0 |
 | Cloud Run and Cloud SQL | About $9.40, from the first day |
-| Azure Container Apps, its registry and PostgreSQL | About $5 in the first 12 months, then about $24 |
+| Azure Container Apps, its registry and PostgreSQL | About $5 (registry) in the first 12 months, then about $24 (registry, B1MS and 32 GB of storage) |
 | Lambda and Aurora DSQL | About $0. The image needs an adapter, and the schema must fit DSQL |
 | Fargate and Aurora DSQL | About $9, or $25 with a load balancer |
 
@@ -140,6 +158,7 @@ No provider wins on every service.
 - Azure matches Google Cloud on containers and login, and is cheaper with PostgreSQL in the first year only.
 - The database is the weak point of this decision. It does not justify a move.
   Neon keeps the cost at $0 and Cloud SQL costs about $9.40, while deploys, Terraform and telemetry are already built on Google Cloud.
+- Kubernetes does not change the result: it costs more than Cloud Run on every provider, and Google is the cheapest.
 - The database needs its own decision record. Compare the providers again there, or if Google changes the free tier.
 
 ## Consequences
