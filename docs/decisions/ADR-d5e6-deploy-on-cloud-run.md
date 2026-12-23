@@ -7,7 +7,9 @@
   - [Decision](#decision)
   - [Alternatives rejected](#alternatives-rejected)
   - [Comparison with AWS and Azure, written after the decision](#comparison-with-aws-and-azure-written-after-the-decision)
-    - [Free tiers and limits](#free-tiers-and-limits)
+    - [Containers](#containers)
+    - [Other services](#other-services)
+    - [Monthly cost with PostgreSQL](#monthly-cost-with-postgresql)
     - [Pros and cons](#pros-and-cons)
     - [Result](#result)
   - [Consequences](#consequences)
@@ -46,7 +48,7 @@ AWS and Azure were not evaluated.
 This section dates from 2026-12-23. It did not influence the decision.
 Prices are in US dollars, from the providers' pages on that date. Monthly costs are calculated with 730 hours.
 
-### Free tiers and limits
+### Containers
 
 | | Google Cloud Run | Azure Container Apps (Consumption) | AWS Lambda | AWS ECS on Fargate |
 | --- | --- | --- | --- | --- |
@@ -61,13 +63,50 @@ The free compute of Cloud Run is 50 hours a month of one active instance with 1 
 
 AWS App Runner was the closest AWS match to Cloud Run. It is [closed to new customers](https://docs.aws.amazon.com/apprunner/latest/dg/apprunner-availability-change.html).
 
+### Other services
+
+The app will need more than containers. "Free" means a monthly allowance with no end date on the page, unless the cell says otherwise.
+
+| Need | Google Cloud | AWS | Azure |
+| --- | --- | --- | --- |
+| Smallest managed PostgreSQL | Cloud SQL `db-f1-micro`, [$0.0105 an hour](https://cloud.google.com/sql/pricing) (Iowa price, no SLA). No free tier, only a 30-day trial | RDS `db.t4g.micro`, [$0.017 an hour](https://aws.amazon.com/rds/postgresql/pricing/) (Ireland). [Free for up to 6 months](https://aws.amazon.com/rds/free/) on a new account | Flexible Server B1MS, [$0.0199 an hour](https://azure.microsoft.com/en-us/pricing/details/postgresql/flexible-server/) (West Europe). [Free for 12 months](https://azure.microsoft.com/en-us/pricing/purchase-options/azure-account) on a new account |
+| PostgreSQL that costs nothing while idle | None found | [Aurora DSQL](https://aws.amazon.com/rds/aurora/dsql/pricing/): 100,000 units and 1 GiB free, [a subset of PostgreSQL](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility.html). [Aurora Serverless v2](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html) pauses, storage is still charged | None found. [Azure SQL](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-offer) has a free 32 GB database that pauses, but it is SQL Server |
+| Document database | [Firestore](https://cloud.google.com/firestore/pricing): 1 GiB, 50,000 reads and 20,000 writes a day | [DynamoDB](https://aws.amazon.com/dynamodb/pricing/): 25 GB, 25 read and 25 write units | [Cosmos DB](https://learn.microsoft.com/en-us/azure/cosmos-db/free-tier): 25 GB, 1,000 request units a second |
+| Login, free monthly users | [Identity Platform](https://cloud.google.com/identity-platform/pricing): 50,000 | [Cognito](https://aws.amazon.com/cognito/pricing/): 10,000 | [Entra External ID](https://azure.microsoft.com/en-us/pricing/details/microsoft-entra-external-id/): 50,000 |
+| Logs, free per month | [50 GiB](https://cloud.google.com/stackdriver/pricing) | [5 GB](https://aws.amazon.com/cloudwatch/pricing/) | [5 GB](https://azure.microsoft.com/en-us/pricing/details/monitor/) |
+| Secrets | [6 versions free](https://cloud.google.com/secret-manager/pricing) | [Parameter Store](https://aws.amazon.com/systems-manager/pricing/) is free. [Secrets Manager](https://aws.amazon.com/secrets-manager/pricing/) costs $0.40 per secret | [$0.03 per 10,000 operations](https://azure.microsoft.com/en-us/pricing/details/key-vault/) |
+| Queue | [Pub/Sub](https://docs.cloud.google.com/free/docs/free-cloud-features): 10 GiB free | [SQS](https://aws.amazon.com/sqs/pricing/): 1 million requests free | Service Bus: $0.05 per million operations. No free amount found |
+| Web firewall | [Cloud Armor](https://cloud.google.com/armor/pricing): about $6 for one policy and one rule, plus a load balancer | [CloudFront free plan](https://aws.amazon.com/cloudfront/pricing/) includes 5 firewall rules | Front Door has a base fee of $35. No free firewall found |
+| Outbound traffic, free per month | [1 GiB](https://cloud.google.com/vpc/network-pricing) | [100 GB](https://aws.amazon.com/ec2/pricing/on-demand/) | [100 GB](https://azure.microsoft.com/en-us/pricing/details/bandwidth/) |
+
+- Azure prices without a visible amount on their page come from the [Azure retail price API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices). The RDS price comes from the AWS price list.
+- File storage is not compared. Google's free 5 GB covers [US regions only](https://docs.cloud.google.com/free/docs/free-cloud-features). The AWS and Azure amounts were not found.
+- PostgreSQL can also come from outside the cloud provider. [Neon](https://neon.com/pricing) has a permanent free plan with [1 GB per project](https://neon.com/docs/introduction/plans) that pauses when idle.
+  It runs [on AWS](https://neon.com/docs/introduction/regions), so an app on Google Cloud reaches it over the internet, through a second vendor.
+
+### Monthly cost with PostgreSQL
+
+An estimate for this app at almost no traffic. The managed servers have 10 GB of storage on Google Cloud and 32 GB on Azure.
+
+| Option | Cost per month |
+| --- | --- |
+| Cloud Run and Neon free | $0 |
+| Cloud Run and Cloud SQL | About $9.40, from the first day |
+| Azure Container Apps, its registry and PostgreSQL | About $5 in the first 12 months, then about $24 |
+| Lambda and Aurora DSQL | About $0. The image needs an adapter, and the schema must fit DSQL |
+| Fargate and Aurora DSQL | About $9, or $25 with a load balancer |
+
+The budget alert is 5 EUR a month, so Cloud SQL would trigger it.
+
 ### Pros and cons
 
 Google Cloud:
 
 - Pro: the image runs unchanged, and one instance serves [many requests at once](https://docs.cloud.google.com/run/docs/about-concurrency). With `max-instances=1` they share the in-memory data.
 - Pro: the Free Tier has [no end date](https://docs.cloud.google.com/free/docs/free-cloud-features). Google can change it with 30 days' notice.
-- Con: outbound traffic from `europe-west1` has [no free allowance](https://cloud.google.com/run/pricing).
+- Pro: the largest free log allowance of the three, and more free logins than AWS.
+- Con: the weakest free database offer. It has no free PostgreSQL and the smallest free document database.
+- Con: almost no free outbound traffic: 1 GiB a month, against 100 GB on AWS and Azure.
 - Con: `max-instances` can be [exceeded for a short time](https://docs.cloud.google.com/run/docs/configuring/max-instances), so two instances can hold different data.
 - Con: a budget alert [does not cap spending](https://docs.cloud.google.com/billing/docs/how-to/budgets).
 
@@ -75,6 +114,8 @@ Azure:
 
 - Pro: Container Apps has the same free compute and requests as Cloud Run, scales to zero, and accepts a maximum of [one replica](https://learn.microsoft.com/en-us/azure/container-apps/scale-app).
 - Pro: GitHub Actions can log in [without stored keys](https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect).
+- Pro: PostgreSQL is free for 12 months, and 50,000 logins and 100 GB of outbound traffic are free.
+- Con: after 12 months, its PostgreSQL is the most expensive of the three.
 - Con: its own registry costs about $5 a month. An [external registry](https://learn.microsoft.com/en-us/azure/container-apps/containers) avoids that cost, but adds a vendor.
 - Con: CPU and memory come in [fixed pairs](https://learn.microsoft.com/en-us/azure/container-apps/containers). 1 vCPU needs 2 GiB; this app uses 512 MiB.
 - Con: the App Service free plan is limited to [60 CPU minutes a day](https://azure.microsoft.com/en-us/pricing/details/app-service/linux/) and is not supported for production.
@@ -82,17 +123,22 @@ Azure:
 AWS:
 
 - Pro: Lambda has a free tier for compute, and GitHub Actions can log in [without stored keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-idp_oidc.html).
+- Pro: the best database offer: the only free PostgreSQL-compatible database without an end date, and one that pauses when idle.
 - Con: a Lambda image must implement the [Lambda runtime API](https://docs.aws.amazon.com/lambda/latest/dg/images-create.html). The current image is a plain web server and needs an adapter.
-- Con: Lambda starts [a separate instance for each concurrent request](https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html). In-memory data would differ between them.
+- Con: Lambda starts [a separate instance for each concurrent request](https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html). In-memory data would differ between them. A database removes this problem for the data, not for the in-app rate limits.
 - Con: Fargate has no free compute. A load balancer adds about $16 a month ([$0.0225 an hour](https://aws.amazon.com/elasticloadbalancing/pricing/), us-east-1).
 - Con: on the free plan, the account [closes after six months](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html) or when the credit is used up, unless it is upgraded.
 
 ### Result
 
-- AWS fits this app worse: Lambda needs changes to the image and breaks the in-memory data, and Fargate costs money while idle.
-- Azure Container Apps fits about as well as Cloud Run. Free compute does not separate them. The registry cost and the memory pairs favour Google Cloud by a small margin.
-- Moving now has a cost: deploys, Terraform, telemetry and the planned login ([ADR-50e4](ADR-50e4-authentication-with-identity-platform.md)) are built on Google Cloud.
-- Compare again if Google changes the free tier, or when the app gets a database.
+No provider wins on every service.
+
+- Google Cloud is the best fit for what runs today: containers, logs and the planned login ([ADR-50e4](ADR-50e4-authentication-with-identity-platform.md)).
+- AWS is the best fit for a free database, and the worst for this container.
+- Azure matches Google Cloud on containers and login, and is cheaper with PostgreSQL in the first year only.
+- The database is the weak point of this decision. It does not justify a move.
+  Neon keeps the cost at $0 and Cloud SQL costs about $9.40, while deploys, Terraform and telemetry are already built on Google Cloud.
+- The database needs its own decision record. Compare the providers again there, or if Google changes the free tier.
 
 ## Consequences
 
