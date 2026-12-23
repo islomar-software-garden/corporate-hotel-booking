@@ -143,7 +143,8 @@ Azure:
 AWS:
 
 - Pro: Lambda has a free tier for compute, and GitHub Actions can log in [without stored keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-idp_oidc.html).
-- Pro: the best database offer: the only free PostgreSQL-compatible database without an end date, and one that pauses when idle.
+- Pro: the best database offer of the three providers. Only AWS has a free database without an end date that is compatible with a subset of PostgreSQL.
+  Aurora Serverless v2 also pauses when idle.
 - Con: a Lambda image must implement the [Lambda runtime API](https://docs.aws.amazon.com/lambda/latest/dg/images-create.html). The current image is a plain web server and needs an adapter.
 - Con: Lambda starts [a separate instance for each concurrent request](https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html). In-memory data would differ between them. A database removes this problem for the data, not for the in-app rate limits.
 - Con: Fargate has no free compute. A load balancer adds about $16 a month ([$0.0225 an hour](https://aws.amazon.com/elasticloadbalancing/pricing/), us-east-1).
