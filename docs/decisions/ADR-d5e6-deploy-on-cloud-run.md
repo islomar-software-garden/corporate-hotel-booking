@@ -13,6 +13,9 @@
     - [Monthly cost with PostgreSQL](#monthly-cost-with-postgresql)
     - [Pros and cons](#pros-and-cons)
     - [Result](#result)
+  - [Database: Neon, Cloud SQL or Firestore](#database-neon-cloud-sql-or-firestore)
+    - [Comparison](#comparison)
+    - [Proposal](#proposal)
   - [Consequences](#consequences)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -160,7 +163,57 @@ No provider wins on every service.
 - The database is the weak point of this decision. It does not justify a move.
   Neon keeps the cost at $0 and Cloud SQL costs about $9.40, while deploys, Terraform and telemetry are already built on Google Cloud.
 - Kubernetes does not change the result: it costs more than Cloud Run on every provider, and Google is the cheapest.
-- The database needs its own decision record. Compare the providers again there, or if Google changes the free tier.
+- The next section compares the database options. Compare the providers again if Google changes the free tier.
+
+## Database: Neon, Cloud SQL or Firestore
+
+- Status: proposed on 2026-12-23. The human decides when the first feature must keep data. Until then the repositories stay in memory.
+
+The app stores nothing yet. It will store companies, employees, booking policies, hotels, rooms and bookings.
+These records refer to each other, and two bookings must not take the same last room.
+Both backends will read and write the same data ([ADR-8a8a](ADR-8a8a-two-backends-typescript-leads.md)).
+
+### Comparison
+
+| | Neon | Cloud SQL | Firestore |
+| --- | --- | --- | --- |
+| Type | PostgreSQL | PostgreSQL | Documents |
+| Cost at almost no traffic | [$0, a permanent free plan](https://neon.com/pricing) | About $9.40 a month | [$0](https://cloud.google.com/firestore/pricing) |
+| Free limits | [1 GB, 100 compute hours and 5 GB of traffic a month](https://neon.com/docs/introduction/plans) per project | None after a 30-day trial | 1 GiB, 50,000 reads and 20,000 writes a day, for one database per project |
+| At the limit | Writes fail at 1 GB. The database stops for the rest of the month at 5 GB of traffic | Not applicable | Paid use, because this project has billing enabled |
+| While idle | Stops after 5 minutes. The next request waits [a few hundred milliseconds](https://neon.com/docs/connect/connection-latency) more | Runs and costs money. A [stopped instance](https://docs.cloud.google.com/sql/docs/postgres/start-stop-restart-instance) still pays for storage | Nothing runs |
+| Where it runs | [AWS, Frankfurt or London](https://neon.com/docs/introduction/regions) | Google Cloud, `europe-west1` | Google Cloud |
+| Login from Cloud Run | A password, kept in Secret Manager | [The service account](https://docs.cloud.google.com/sql/docs/postgres/iam-authentication), with no password | The service account, with no password |
+| Terraform | [Official provider, in beta](https://neon.com/docs/reference/terraform) | The Google provider, already in use | The Google provider, already in use |
+| Local development | A PostgreSQL container in `compose.yaml` | The same | An [emulator](https://docs.cloud.google.com/firestore/native/docs/emulator) that needs Java and keeps no data between runs |
+| Restore | [6 hours back](https://neon.com/docs/introduction/plans) on the free plan | Not checked | Not checked |
+| Cost of leaving | Low: standard PostgreSQL | Low: standard PostgreSQL | High: the queries and the data model are specific to Firestore |
+
+The drivers do not decide it. On 2026-12-23, `psycopg` and `asyncpg` have packages for Python 3.15, and so does `grpcio`, which Firestore needs.
+All three options have a Node.js client.
+
+### Proposal
+
+Use PostgreSQL, and start on Neon's free plan in Frankfurt.
+
+- PostgreSQL fits the data: foreign keys link the records, and the database enforces them for both backends.
+  Transactions stop a double booking. Firestore has [transactions](https://docs.cloud.google.com/firestore/native/docs/manage-data/transactions) too, so they do not decide it.
+- Neon costs $0 and stops when idle, like Cloud Run.
+- The way out is cheap. Moving to Cloud SQL changes the connection and login settings and needs a copy of the data. The queries stay.
+
+Rejected for now:
+
+- Cloud SQL: about $9.40 a month from the first day, over the budget alert of 5 EUR, for an app without users. Its smallest instance has [no SLA](https://cloud.google.com/sql/pricing).
+- Firestore: free and inside Google Cloud, so it is the best option if a second vendor is not acceptable.
+  But each backend must enforce the links between records in its own code, and leaving it means a rewrite of the repositories.
+
+Risks of the proposal:
+
+- Neon is a second vendor, and holds the data outside Google Cloud. The connection crosses the internet with a password that must be rotated.
+- 100 compute hours are 400 hours of the smallest size (0.25 CU), and a month has 730. The uptime check calls `/api/health` every 5 minutes, so that endpoint must not query the database.
+- 6 hours of restore history is short. The app needs its own backup before it holds data that matters.
+
+Move to Cloud SQL when the app has real users or personal data, or when it reaches a limit of the free plan.
 
 ## Consequences
 
