@@ -16,6 +16,7 @@
   - [Database: Neon, Cloud SQL or Firestore](#database-neon-cloud-sql-or-firestore)
     - [Comparison](#comparison)
     - [Proposal](#proposal)
+  - [Advice for a new side project with Kubernetes](#advice-for-a-new-side-project-with-kubernetes)
   - [Consequences](#consequences)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -25,7 +26,8 @@
 - Status: accepted. The "one service" count is superseded by [ADR-8a8a](ADR-8a8a-two-backends-typescript-leads.md): two services.
 - Date: 2026-11-05
 - Amended 2026-12-23 ([CHB-275](https://islomar.atlassian.net/browse/CHB-275)): new title, the cost reason, and a comparison with AWS and Azure. The decision does not change.
-  It also adds a [database comparison](#database-neon-cloud-sql-or-firestore) with a proposal that is not accepted yet.
+  It also adds a [database comparison](#database-neon-cloud-sql-or-firestore) with a proposal that is not accepted yet,
+  and [advice for a new side project](#advice-for-a-new-side-project-with-kubernetes), which is not a decision about this app.
 
 ## Context
 
@@ -216,6 +218,45 @@ Risks of the proposal:
 - 6 hours of restore history is short. The app needs its own backup before it holds data that matters.
 
 Move to Cloud SQL when the app has real users or personal data, or when it reaches a limit of the free plan.
+
+## Advice for a new side project with Kubernetes
+
+This section is advice from 2026-12-23, not a decision about this app.
+The question: which provider is best for a new project that needs an app instance, a database, Kubernetes, and monitoring with logs?
+
+**Google Cloud**: GKE Autopilot, Cloud SQL or Neon for PostgreSQL, and Google Cloud Observability.
+
+| Cost per month, one small container | Google Cloud | AWS | Azure |
+| --- | --- | --- | --- |
+| Kubernetes, control plane and compute | About $10 | About $86 | About $108 |
+| Load balancer, base fee | About $18 ([$0.025 an hour](https://cloud.google.com/load-balancing/pricing)) | About $16 | About $18 ($0.025 an hour) |
+| Managed PostgreSQL | About $9 | About $12 plus storage | $0 for 12 months, then about $19 |
+| Image registry | $0 up to 0.5 GB | $0 up to 500 MB for one year | About $5 |
+| Total | **About $38** | About $115 plus storage | About $131, then about $150 |
+| Total with a free PostgreSQL | About $28 with Neon | About $103 with Aurora DSQL | About $131 with Neon |
+| Logs, free per month | 50 GiB | 5 GB | 5 GB |
+| Collecting logs and metrics from the cluster | [Prometheus metrics](https://cloud.google.com/stackdriver/pricing) cost $0.06 per million samples | [An add-on](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/install-CloudWatch-Observability-EKS-addon.html) to install | [To enable](https://learn.microsoft.com/en-us/azure/azure-monitor/containers/kubernetes-monitoring-overview) per cluster |
+
+The prices come from the tables above, with the same mix of regions. The totals leave out traffic, public IP addresses, and logs and metrics above the free amount.
+
+Why Google Cloud:
+
+- Kubernetes decides the cost. GKE Autopilot charges for the pod, while EKS and AKS charge for a whole machine, and EKS also for the control plane.
+- It has no machines to choose or update, which suits one person.
+- It has ten times the free logs of the others.
+- Its weak point is the database, and that costs $9 or a second vendor. The gap in Kubernetes cost is about $75 or more.
+
+Before starting:
+
+- Start without Kubernetes if the project does not need it from the first day. Cloud Run with Neon costs about $0, and the same container image runs on GKE later.
+- Use Kubernetes from the first day when learning it is a goal of the project.
+- Some free amounts belong to the billing account, not to the project. The GKE credit covers one cluster in total, and a new project shares the Cloud Run allowance with this app.
+- The $300 credit is for new Google Cloud customers. An existing account may not get it.
+
+Choose another provider when:
+
+- AWS: the project exists to learn AWS or needs one of its services. Without Kubernetes, Lambda with Aurora DSQL costs about $0.
+- Azure: the project uses SQL Server, which has a free database there, or Microsoft tools.
 
 ## Consequences
 
