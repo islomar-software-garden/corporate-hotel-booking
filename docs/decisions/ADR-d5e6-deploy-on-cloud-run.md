@@ -87,6 +87,7 @@ The app will need more than containers. "Free" means a monthly allowance with no
 ### Monthly cost with PostgreSQL
 
 An estimate for this app at almost no traffic. The managed servers have 10 GB of storage on Google Cloud and 32 GB on Azure.
+Image storage above the free amount costs about $0.10 per GB more on Google Cloud and AWS. On AWS the free amount ends after one year.
 
 | Option | Cost per month |
 | --- | --- |
