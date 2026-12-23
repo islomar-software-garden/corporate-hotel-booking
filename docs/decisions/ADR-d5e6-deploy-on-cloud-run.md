@@ -155,7 +155,7 @@ No provider wins on every service.
 
 - Google Cloud is the best fit for what runs today: containers, logs and the planned login ([ADR-50e4](ADR-50e4-authentication-with-identity-platform.md)).
 - AWS is the best fit for a free database, and the worst for this container.
-- Azure matches Google Cloud on containers and login, and is cheaper with PostgreSQL in the first year only.
+- Azure matches Google Cloud on containers and login, and with PostgreSQL it is cheaper than Cloud Run with Cloud SQL in the first year only.
 - The database is the weak point of this decision. It does not justify a move.
   Neon keeps the cost at $0 and Cloud SQL costs about $9.40, while deploys, Terraform and telemetry are already built on Google Cloud.
 - Kubernetes does not change the result: it costs more than Cloud Run on every provider, and Google is the cheapest.
