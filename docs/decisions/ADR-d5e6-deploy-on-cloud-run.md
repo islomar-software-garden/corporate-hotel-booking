@@ -17,6 +17,7 @@
     - [Comparison](#comparison)
     - [Proposal](#proposal)
   - [Advice for a new side project with Kubernetes](#advice-for-a-new-side-project-with-kubernetes)
+    - [When everything must be free](#when-everything-must-be-free)
   - [Consequences](#consequences)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -257,6 +258,35 @@ Choose another provider when:
 
 - AWS: the project exists to learn AWS or needs one of its services. Without Kubernetes, Lambda with Aurora DSQL costs about $0.
 - Azure: the project uses SQL Server, which has a free database there, or Microsoft tools.
+
+### When everything must be free
+
+For a project to learn, with almost no traffic: learn Kubernetes on the laptop, and run the public app without it. The total is $0.
+
+| Need | Free choice | Limit |
+| --- | --- | --- |
+| Kubernetes | [kind](https://kind.sigs.k8s.io/), a cluster in Docker | Only on the local machine |
+| Public app | Cloud Run | 50 active hours a month at 1 vCPU, shared by the billing account |
+| Database | Neon or Firestore | 1 GB on Neon, 1 GiB on Firestore |
+| Logs | Google Cloud Logging | 50 GiB a month |
+| Monitoring in the local cluster | Grafana, with the `otel-lgtm` image of `compose.yaml` | The data is lost with the container |
+| Container images | Artifact Registry | 0.5 GB |
+
+This teaches manifests, deployments, services and upgrades. It does not teach managed load balancers or cloud permissions.
+
+GKE is not free. Its monthly credit of $74.40 [covers only the cluster charge](https://docs.cloud.google.com/free/docs/free-cloud-features), not compute or networking.
+To practise on it, turn it on only when needed: one small container costs about $0.014 an hour, and a load balancer $0.025.
+Ten hours a month cost about $0.40. Delete the containers and the load balancer after each session.
+
+Rejected for a $0 project:
+
+- Oracle Cloud: the only managed Kubernetes found that can run all month for $0. The [basic cluster](https://www.oracle.com/cloud/price-list/) is free.
+  So are [2 ARM cores, 12 GB of memory and a load balancer](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm).
+  But Oracle can take back idle machines, and a project with almost no traffic is idle. It is the best option if a public cluster that runs all month matters most.
+- Kubernetes on the free virtual machine of Google: `e2-micro` has 1 GB of memory, and [k3s needs 2 GB](https://docs.k3s.io/installation/requirements).
+- AWS and Azure: the control plane of EKS costs about $73 a month, and the node that AKS needs costs about $108.
+
+A free tier is not a spending limit. Google charges for use above it, so the project needs a budget alert. The free plan of Neon stops instead.
 
 ## Consequences
 
