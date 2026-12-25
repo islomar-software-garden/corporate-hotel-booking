@@ -78,7 +78,7 @@ Each provider also runs managed Kubernetes. The costs are for one small containe
 | | Google GKE Autopilot | AWS EKS | Azure AKS |
 | --- | --- | --- | --- |
 | Control plane | $0.10 an hour. A [monthly credit of $74.40](https://cloud.google.com/kubernetes-engine/pricing) covers one cluster | [$0.10 an hour](https://aws.amazon.com/eks/pricing/), about $73 a month. $0.60 on an old Kubernetes version | [Free tier](https://azure.microsoft.com/en-us/pricing/details/kubernetes-service/) without an SLA, or $0.10 an hour with one |
-| Compute | Per pod: [$0.0445 per vCPU and $0.0049 per GiB](https://cloud.google.com/kubernetes-engine/pricing) an hour (Iowa) | Per node: `t4g.small` at $0.0184 an hour (Ireland) | Per node: [at least 4 vCPUs](https://learn.microsoft.com/en-us/azure/aks/use-system-pools) for the system pool, from $0.148 an hour (West Europe) |
+| Compute | Per pod: [$0.0445 per vCPU and $0.0049 per GiB](https://cloud.google.com/kubernetes-engine/pricing) an hour (Iowa) | Per node: `t4g.small` at [$0.0184 an hour](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/price-changes.html) (Ireland) | Per node: [at least 4 vCPUs](https://learn.microsoft.com/en-us/azure/aks/use-system-pools) for the system pool, from $0.148 an hour (West Europe) |
 | Smallest cost per month | About $10 for a pod with 0.25 vCPU and 0.5 GiB | About $86 with one node | About $108 with one node |
 
 - Kubernetes gives this app nothing it needs now. It has two stateless services, one instance each, and no team that runs a cluster.
@@ -104,7 +104,8 @@ The app will need more than containers. "Free" means a monthly allowance with no
 | Web firewall | [Cloud Armor](https://cloud.google.com/armor/pricing): about $6 for one policy and one rule, plus a load balancer | [CloudFront free plan](https://aws.amazon.com/cloudfront/pricing/) includes 5 firewall rules | Front Door has a base fee of $35. No free firewall found |
 | Outbound traffic, free per month | [1 GiB](https://cloud.google.com/vpc/network-pricing) | [100 GB](https://aws.amazon.com/ec2/pricing/on-demand/) | [100 GB](https://azure.microsoft.com/en-us/pricing/details/bandwidth/) |
 
-- Azure prices without a visible amount on their page come from the [Azure retail price API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices). The RDS price comes from the AWS price list.
+- Azure prices without a visible amount on their page come from the [Azure retail price API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices).
+  The RDS price comes from the [AWS price list](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/price-changes.html).
 - File storage is not compared. Google's free 5 GB covers [US regions only](https://docs.cloud.google.com/free/docs/free-cloud-features). The AWS and Azure amounts were not found.
 - PostgreSQL can also come from outside the cloud provider. [Neon](https://neon.com/pricing) has a permanent free plan with [1 GB per project](https://neon.com/docs/introduction/plans) that pauses when idle.
   It runs [on AWS](https://neon.com/docs/introduction/regions), so an app on Google Cloud reaches it over the internet, through a second vendor.
