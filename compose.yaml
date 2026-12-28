@@ -44,7 +44,7 @@ services:
   # Started without a health dependency: the backend drops telemetry until it is up.
   # 0.39.0, not 0.40.0: 0.40.0 is younger than the 7-day release-age rule (2026-11-06).
   lgtm:
-    image: grafana/otel-lgtm:0.43.0@sha256:6e5adca86c16a083ab3b0b64a2b023e0edf2ab4aafd2135482fabc2e0e443de2
+    image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
     # Loopback only: Grafana here has anonymous admin access.
     ports: ["127.0.0.1:3000:3000"]
 
